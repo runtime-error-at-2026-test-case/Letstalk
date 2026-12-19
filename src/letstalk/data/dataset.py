@@ -10,6 +10,7 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset
 
+from letstalk.data.packed import FRAMES_FILE, is_packed
 from letstalk.features import FeatureConfig, preprocess
 
 
@@ -106,13 +107,25 @@ class LandmarkDataset(Dataset):
         self.train = train
         self.flip_prob = flip_prob
         self.augment = Augmenter() if train else None
+        self.packed = is_packed(self.root)
+        self._frames = None  # opened lazily, so DataLoader workers never pickle the array
+
+    def load(self, i: int) -> np.ndarray:
+        row = self.df.iloc[i]
+        if self.packed:
+            if self._frames is None:
+                # Memory-mapped: the OS page cache is shared by train/val sets and workers.
+                self._frames = np.load(self.root / FRAMES_FILE, mmap_mode="r")
+            start = int(row["start"])
+            return np.asarray(self._frames[start : start + int(row["length"])])
+        return np.load(self.root / row["path"])
 
     def __len__(self) -> int:
         return len(self.df)
 
     def __getitem__(self, i: int):
         row = self.df.iloc[i]
-        frames = np.load(self.root / row["path"])
+        frames = self.load(i)
         if self.train:
             # Fresh generator per sample so DataLoader workers never repeat augmentations.
             rng = np.random.default_rng()

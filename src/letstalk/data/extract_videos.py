@@ -12,6 +12,10 @@ Expected layout: one sub-folder per sign, videos inside::
 ``--signer-regex`` pulls the signer id out of the file name (first group) so
 training can hold out whole signers. Without it, all clips get signer "unknown"
 and a random split is used.
+
+The output is the packed format (``letstalk.data.packed``), written in shards
+of ``--shard-size`` videos: re-running after an interruption continues from the
+last finished shard. ``--format files`` writes one (T, 543, 3) ``.npy`` per video.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from letstalk.data.packed import write_packed
 from letstalk.extractor import HolisticExtractor, extract_video
 
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
@@ -45,6 +50,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--signer-regex", default=None)
     ap.add_argument("--every-nth", type=int, default=1, help="keep every Nth frame (2 halves 60fps video)")
+    ap.add_argument("--format", choices=["packed", "files"], default="packed")
+    ap.add_argument("--shard-size", type=int, default=100, help="videos per resumable shard (packed format)")
     args = ap.parse_args(argv)
 
     videos = find_videos(args.src)
@@ -52,6 +59,18 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"no videos found under {args.src}/<sign>/")
     signs = sorted({s for s, _ in videos})
     pattern = re.compile(args.signer_regex) if args.signer_regex else None
+    labels = {s: i for i, s in enumerate(signs)}
+
+    def signer(video: Path) -> str:
+        m = pattern.search(video.stem) if pattern else None
+        return m.group(1) if m else "unknown"
+
+    if args.format == "packed":
+        items = [(sign, signer(video)) for sign, video in videos]
+        with HolisticExtractor() as ext:
+            write_packed(args.out, items, lambda i: extract_video(videos[i][1], ext, args.every_nth), labels,
+                         shard_size=args.shard_size, desc="videos")
+        return
 
     (args.out / "landmarks").mkdir(parents=True, exist_ok=True)
     rows = []
@@ -61,13 +80,9 @@ def main(argv: list[str] | None = None) -> None:
             target = args.out / rel
             if not target.exists():
                 np.save(target, extract_video(video, ext, args.every_nth))
-            m = pattern.search(video.stem) if pattern else None
-            rows.append(
-                {"path": rel.as_posix(), "sign": sign, "signer": m.group(1) if m else "unknown", "source": str(video)}
-            )
+            rows.append({"path": rel.as_posix(), "sign": sign, "signer": signer(video), "source": str(video)})
 
     pd.DataFrame(rows).to_csv(args.out / "index.csv", index=False, encoding="utf-8")
-    labels = {s: i for i, s in enumerate(signs)}
     (args.out / "labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"wrote {len(rows)} clips, {len(signs)} signs -> {args.out}")
 

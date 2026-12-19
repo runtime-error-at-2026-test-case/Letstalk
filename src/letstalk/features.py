@@ -40,8 +40,14 @@ class FeatureConfig:
 
 
 def select_points(frames: np.ndarray) -> np.ndarray:
-    """(T, 543, 3) -> (T, 59, 2). The noisy z coordinate is dropped."""
+    """(T, 543, 3) -> (T, 59, 2). The noisy z coordinate is dropped.
+
+    Frames that are already reduced to the 59 points, ``(T, 59, 2)`` as in a
+    packed dataset, are passed through.
+    """
     frames = np.asarray(frames, dtype=np.float32)
+    if frames.ndim == 3 and frames.shape[1] == lm.N_SELECTED and frames.shape[2] in (2, 3):
+        return frames[:, :, :2]
     if frames.ndim != 3 or frames.shape[1:] != (lm.N_LANDMARKS, 3):
         raise ValueError(f"expected (T, {lm.N_LANDMARKS}, 3), got {frames.shape}")
     return frames[:, lm.SELECTED, :2]
@@ -128,7 +134,7 @@ def preprocess(
     flip: bool = False,
     augment=None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Raw (T, 543, 3) frames -> ((seq_len, n_features) features, (seq_len,) mask).
+    """Raw (T, 543, 3) or packed (T, 59, 2) frames -> ((seq_len, n_features) features, (seq_len,) mask).
 
     ``augment`` is an optional callable applied to the normalised ``(T, P, 2)``
     points (training only).

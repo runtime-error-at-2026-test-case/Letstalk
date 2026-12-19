@@ -6,6 +6,9 @@ A prepared dataset is a directory containing::
     index.csv       path,sign,signer   (path relative to the directory)
     landmarks/...   one .npy per clip, shape (T, 543, 3), NaN = not detected
 
+or the same in the packed format (``frames.npy`` holding all clips, see
+``letstalk.data.packed``), which is what goes on Google Drive for Colab.
+
 Converters in this package produce that format from Google ISLR parquet
 files (``prepare_islr``) and from folders of videos such as BdSLW60/401
 (``extract_videos``).

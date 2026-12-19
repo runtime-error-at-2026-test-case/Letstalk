@@ -51,6 +51,7 @@ assumed a fixed frame rate:
 ## Day 1 · Detection checks (needs the user)
 | Check | Result |
 |---|---|
+| App window opens, landmarks follow the hands (user check, 19 Dec) | **yes** |
 | Both hands up: left and right hand detected | _to do_ |
 | Only RIGHT hand up: reported as "right hand" (slot matches ISLR) | _to do_ |
 | Loop fps with both hands up, plugged in, Best performance mode | _to do_ |

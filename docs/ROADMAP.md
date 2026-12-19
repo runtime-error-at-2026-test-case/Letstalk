@@ -24,8 +24,10 @@ right/wrong reward, so corrections are used directly as labels.
 
 ### Hardware plan
 - **This laptop** (CPU + 2 GB MX230): live app, data conversion, small Bangla training runs.
-- **Kaggle notebooks** (free GPU, ~30 h/week): English training. The Google ISLR data is
-  already on Kaggle, so there's no 40+ GB download.
+- **Google Colab** (free T4 GPU) with the data on **Google Drive**: training, using
+  [notebooks/train_colab.ipynb](../notebooks/train_colab.ipynb). The ~40 GB ISLR zip is downloaded to
+  Colab's temporary disk and packed straight from the zip to ~2 GB (estimate) on Drive, since free Drive has 15 GB.
+  Colab sessions can end after a few hours: checkpoints are saved to Drive after every improving epoch.
 
 ### Every day
 - **Start:** `git pull`, `pytest`, then read today's section.
@@ -45,8 +47,8 @@ right/wrong reward, so corrections are used directly as labels.
 - [x] Install the Kaggle CLI in `.venv`
 - [ ] **You:** plug in the laptop, switch to the *Best performance* power mode, run `camcheck` again (target ≥ 15 fps)
 - [ ] **You:** run `camcheck` with both hands up, then with only your **right** hand up (it should say "right hand")
-- [ ] **You:** run `python app.py`. Does the window open, and do the landmarks follow your hands?
-- [ ] **You:** create a Kaggle account, accept the **asl-signs** competition rules, and save an API token to `%USERPROFILE%\.kaggle\kaggle.json`
+- [x] **You:** run `python app.py`: the window opens and the landmarks follow your hands (confirmed 19 Dec)
+- [ ] **You:** create a Kaggle account, accept the **asl-signs** competition rules, and create an API token (for Colab it goes in Colab Secrets; for downloads on the laptop, in `%USERPROFILE%\.kaggle\kaggle.json`)
 - [ ] Download **BdSLW60** from Kaggle to `data/raw/bdslw60` (once the token is in place; check its size first)
 - [ ] **You:** record 3 test signs with `python -m letstalk.record` and check the clips look right
 
@@ -58,9 +60,11 @@ sides are confirmed, and BdSLW60 is on disk.
 
 - [ ] **First:** measure ISLR's real frame rate and clip lengths, then pick `--seq-len` from them
       (64 is a guess; features assume ~30 fps data)
-- [ ] Add `notebooks/train_kaggle.ipynb`: clone the repo, run `prepare_islr`, run `train`, save the checkpoint
+- [x] Add `notebooks/train_colab.ipynb` and a packed dataset format (one `frames.npy` with the 59 used points),
+      so the dataset fits on Drive and `prepare_islr` reads the Kaggle zip without unzipping
+- [ ] **You:** add `KAGGLE_USERNAME` and `KAGGLE_KEY` as Colab Secrets, then run step 1 of the notebook (CPU runtime)
 - [ ] Quick run on 2,000 clips to catch bugs (`--limit 2000`, 3 epochs)
-- [ ] Full run: `--model cnn_transformer`, 60 epochs, on Kaggle GPU
+- [ ] Full run: `--model cnn_transformer`, 60 epochs, on the Colab GPU (check seconds/epoch first)
 - [ ] Download the checkpoint into `checkpoints/` and test it live with `python app.py --model ...`
 - [ ] Log top-1/top-5 accuracy on held-out signers
 
@@ -70,7 +74,7 @@ sides are confirmed, and BdSLW60 is on disk.
 ## Day 3 · Mon 22 Dec: LSTM baseline + evaluation
 **Goal:** a fair comparison of the two models. This is the core of the report.
 
-- [ ] Train `--model lstm` with the same settings on Kaggle
+- [ ] Train `--model lstm` with the same settings on Colab
 - [ ] Add `letstalk.evaluate`: accuracy, per-sign accuracy, confusion matrix, CPU latency, model size
 - [ ] Results table: LSTM vs CNN-Transformer (accuracy · ms/sign · parameters)
 - [ ] Tune live recognition: confidence threshold, pause length, minimum sign length
@@ -147,8 +151,8 @@ sides are confirmed, and BdSLW60 is on disk.
 ## Risks
 | Risk | Plan |
 |---|---|
-| Kaggle GPU quota or the competition data isn't accessible | Train on a 100-sign subset on the laptop CPU overnight, or use Google Colab |
-| Video extraction too slow (BdSLW60 ~13 h, BdSLW401 ~140 h measured estimate) | Parallel workers, `--every-nth 2`, Kaggle notebooks, a subset of BdSLW401, or stay with BdSLW60 |
+| Colab GPU limits or the competition data isn't accessible | Train on a 100-sign subset on the laptop CPU overnight, or use Kaggle notebooks |
+| Video extraction too slow (BdSLW60 ~13 h, BdSLW401 ~140 h measured estimate) | Parallel workers, `--every-nth 2`, several Colab sessions, a subset of BdSLW401, or stay with BdSLW60 |
 | Live accuracy much lower than validation | Record your own clips, fine-tune, raise the threshold |
 | Virtual camera doesn't work | Fall back to sharing the app window in the call |
 | Corrections override the wrong signs | Raise the memory threshold; require 2 matching corrections before overriding |

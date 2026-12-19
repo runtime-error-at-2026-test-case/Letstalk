@@ -40,12 +40,22 @@ python -m letstalk.camcheck     # camera + speed check, no window
 
 ## Usage
 
+**Training on Google Colab with the data on Google Drive:** open
+[notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) in Colab (*File → Open notebook → GitHub*) and
+follow its steps. It downloads the dataset, packs it to Drive, and saves the trained models to
+`MyDrive/Letstalk/checkpoints/`. The commands below are the same steps run locally.
+
 **1. Get data** (English):
 
 ```powershell
-kaggle competitions download -c asl-signs -p data/raw/asl-signs   # accept the rules on Kaggle first
-python -m letstalk.data.prepare_islr --src data/raw/asl-signs --out data/islr
+kaggle competitions download -c asl-signs -p data/raw   # accept the rules on Kaggle first
+python -m letstalk.data.prepare_islr --src data/raw/asl-signs.zip --out data/islr
 ```
+
+This reads the zip directly and writes the packed format: one `frames.npy` holding only the 59 points
+the model uses (estimated ~2 GB instead of 20+). `extract_videos` writes the same format. Both resume
+after an interruption if run again with the same arguments. An older per-file dataset can be packed with
+`python -m letstalk.data.packed --src <folder> --out <new folder>`.
 
 Bangla (BdSLW60 / BdSLW401 from Kaggle, one folder per sign):
 
@@ -89,7 +99,7 @@ src/letstalk/
   features.py                normalise · mirror · resample · velocity
   extractor.py               MediaPipe Holistic → (543, 3) frames
   models/                    lstm.py, cnn_transformer.py
-  data/                      dataset + augmentation, ISLR and video converters
+  data/                      dataset + augmentation, ISLR and video converters, packed format
   train.py                   training CLI
   checkpoint.py              save/load, Predictor (predict + embed)
   memory.py                  learns from user corrections (personal memory)
@@ -97,6 +107,7 @@ src/letstalk/
   realtime/                  recognizer (segmentation), overlay (Bangla text), speech
   app.py                     webcam app
 tests/                       pytest suite (no camera or dataset needed)
+notebooks/train_colab.ipynb  training on Google Colab, data on Google Drive
 docs/DATASETS.md             dataset and model survey
 ```
 
