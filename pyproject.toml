@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "letstalk"
+version = "0.1.0"
+description = "Real-time sign language recognition (ASL, then Bangla Sign Language)"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "numpy>=1.24,<2.3",
+    "pandas>=2.0",
+    "pyarrow>=14",
+    "torch>=2.2",
+    "mediapipe>=0.10.14",
+    "opencv-python>=4.8",
+    "pillow>=10",
+    "uharfbuzz>=0.40",
+    "freetype-py>=2.4",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+app = ["pyvirtualcam>=0.11", "pyttsx3>=2.90"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]

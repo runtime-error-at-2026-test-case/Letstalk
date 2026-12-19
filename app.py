@@ -1,12 +1,11 @@
-import csv
-import copy
-import argparse
-import itertools
-from collections import Counter 
-from collections import deque
-import cv2 as cv 
-import numpy as np
-import mediapipe as mp 
-from utils import CvFpsCalc
-from model import KeyPointClassifier
-from model import PointHistoryClassifier
+"""Entry point: ``python app.py --help``. The app lives in src/letstalk/app.py."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
+from letstalk.app import main  # noqa: E402
+
+if __name__ == "__main__":
+    main()

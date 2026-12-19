@@ -1,0 +1,109 @@
+"""PyTorch dataset, augmentation and signer-independent splitting."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+from torch.utils.data import Dataset
+
+from letstalk.features import FeatureConfig, preprocess
+
+
+def load_index(root: str | Path) -> tuple[pd.DataFrame, dict[str, int]]:
+    root = Path(root)
+    labels = json.loads((root / "labels.json").read_text(encoding="utf-8"))
+    df = pd.read_csv(root / "index.csv", dtype={"signer": str})
+    unknown = set(df["sign"]) - set(labels)
+    if unknown:
+        raise ValueError(f"signs missing from labels.json: {sorted(unknown)[:5]}")
+    df["label"] = df["sign"].map(labels)
+    return df, labels
+
+
+def signer_split(df: pd.DataFrame, val_frac: float = 0.15, seed: int = 42) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split so that no signer appears in both train and validation.
+
+    This measures how well the model works for *new people*, which is what
+    matters for a real app. Falls back to a random split if there are too few
+    signers.
+    """
+    rng = np.random.default_rng(seed)
+    signers = np.array(sorted(df["signer"].dropna().astype(str).unique()), dtype=object)
+    if len(signers) >= 4:
+        signers = signers[rng.permutation(len(signers))]
+        n_val = max(1, round(len(signers) * val_frac))
+        val_signers = set(signers[:n_val])
+        is_val = df["signer"].isin(val_signers)
+    else:
+        is_val = pd.Series(rng.random(len(df)) < val_frac, index=df.index)
+    return df[~is_val].reset_index(drop=True), df[is_val].reset_index(drop=True)
+
+
+class Augmenter:
+    """Random geometric and temporal changes applied to normalised points."""
+
+    def __init__(
+        self,
+        scale: float = 0.15,
+        rotate_deg: float = 15.0,
+        shift: float = 0.1,
+        time_stretch: tuple[float, float] = (0.8, 1.2),
+        frame_drop: float = 0.1,
+        seed: int | None = None,
+    ):
+        self.scale, self.rotate, self.shift = scale, np.deg2rad(rotate_deg), shift
+        self.time_stretch, self.frame_drop = time_stretch, frame_drop
+        self.rng = np.random.default_rng(seed)
+
+    def __call__(self, pts: np.ndarray, rng: np.random.Generator | None = None) -> np.ndarray:
+        r = rng if rng is not None else self.rng
+        a = r.uniform(-self.rotate, self.rotate)
+        rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]], np.float32)
+        s = r.uniform(1 - self.scale, 1 + self.scale, size=2).astype(np.float32)
+        pts = (pts @ rot.T) * s + r.uniform(-self.shift, self.shift, size=2).astype(np.float32)
+
+        t = len(pts)
+        if t > 4:
+            new_t = max(2, int(round(t * r.uniform(*self.time_stretch))))
+            idx = np.clip(np.round(np.linspace(0, t - 1, new_t)).astype(int), 0, t - 1)
+            pts = pts[idx]
+            keep = r.random(len(pts)) >= self.frame_drop
+            if keep.sum() >= 2:
+                pts = pts[keep]
+        return pts.astype(np.float32)
+
+
+class LandmarkDataset(Dataset):
+    def __init__(
+        self,
+        root: str | Path,
+        df: pd.DataFrame,
+        cfg: FeatureConfig = FeatureConfig(),
+        train: bool = False,
+        flip_prob: float = 0.5,
+    ):
+        self.root = Path(root)
+        self.df = df.reset_index(drop=True)
+        self.cfg = cfg
+        self.train = train
+        self.flip_prob = flip_prob
+        self.augment = Augmenter() if train else None
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __getitem__(self, i: int):
+        row = self.df.iloc[i]
+        frames = np.load(self.root / row["path"])
+        if self.train:
+            # Fresh generator per sample so DataLoader workers never repeat augmentations.
+            rng = np.random.default_rng()
+            flip = rng.random() < self.flip_prob
+            x, mask = preprocess(frames, self.cfg, flip=flip, augment=lambda p: self.augment(p, rng))
+        else:
+            x, mask = preprocess(frames, self.cfg)
+        return torch.from_numpy(x), torch.from_numpy(mask), int(row["label"])

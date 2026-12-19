@@ -23,3 +23,7 @@ Thumbs.db
 .vscode/
 .idea/
 .env
+
+# Downloaded MediaPipe model
+assets/
+*.task
