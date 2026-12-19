@@ -1,0 +1,10 @@
+mediapipe>=0.10
+opencv-python>=4.8
+numpy
+pandas
+pyarrow
+scikit-learn
+tensorflow>=2.15
+pyvirtualcam
+matplotlib
+tqdm

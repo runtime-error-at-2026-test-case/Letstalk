@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ipynb_checkpoints/
+
+# Data and model artefacts
+data/*
+!data/.gitkeep
+*.parquet
+*.h5
+*.keras
+*.tflite
+*.onnx
+checkpoints/
+runs/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
