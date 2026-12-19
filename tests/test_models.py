@@ -35,3 +35,12 @@ def test_padding_does_not_change_prediction(name):
 def test_unknown_model_name():
     with pytest.raises(ValueError):
         build_model("nope", 10, 2)
+
+
+@pytest.mark.parametrize("name", ["lstm", "cnn_transformer"])
+def test_forward_is_head_of_embed(name):
+    model = build_model(name, CFG.n_features, num_classes=4).eval()
+    x = torch.randn(2, CFG.seq_len, CFG.n_features)
+    mask = torch.ones(2, CFG.seq_len, dtype=torch.bool)
+    with torch.no_grad():
+        torch.testing.assert_close(model(x, mask), model.head(model.embed(x, mask)))

@@ -90,7 +90,8 @@ src/letstalk/
   models/                    lstm.py, cnn_transformer.py
   data/                      dataset + augmentation, ISLR and video converters
   train.py                   training CLI
-  checkpoint.py              save/load, Predictor
+  checkpoint.py              save/load, Predictor (predict + embed)
+  memory.py                  learns from user corrections (personal memory)
   record.py                  record your own sign clips
   realtime/                  recognizer (segmentation), overlay (Bangla text), speech
   app.py                     webcam app

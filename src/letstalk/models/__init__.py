@@ -1,7 +1,8 @@
 """Sequence classifiers over landmark features.
 
 All models take ``x: (B, T, F)`` and ``mask: (B, T)`` (True = real frame) and
-return logits ``(B, num_classes)``.
+return logits ``(B, num_classes)``. ``model.embed(x, mask)`` returns the
+pooled feature vector ("fingerprint") used by the personal correction memory.
 """
 
 from __future__ import annotations

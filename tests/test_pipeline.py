@@ -1,7 +1,5 @@
 """End-to-end: tiny synthetic dataset -> train 2 epochs -> checkpoint -> Predictor."""
 
-import json
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,19 +9,6 @@ from letstalk.checkpoint import Predictor
 from letstalk.data.prepare_islr import load_parquet
 from letstalk import landmarks as lm
 from tests.helpers import fake_sequence
-
-
-@pytest.fixture
-def tiny_dataset(tmp_path):
-    (tmp_path / "landmarks").mkdir()
-    rows = []
-    for i in range(24):
-        sign = ["hello", "thanks", "yes"][i % 3]
-        np.save(tmp_path / f"landmarks/{i}.npy", fake_sequence(20 + i, seed=i % 3))
-        rows.append({"path": f"landmarks/{i}.npy", "sign": sign, "signer": str(i % 6)})
-    pd.DataFrame(rows).to_csv(tmp_path / "index.csv", index=False)
-    (tmp_path / "labels.json").write_text(json.dumps({"hello": 0, "thanks": 1, "yes": 2}))
-    return tmp_path
 
 
 @pytest.mark.parametrize("model", ["lstm", "cnn_transformer"])

@@ -89,6 +89,10 @@ class CNNTransformer(nn.Module):
         self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(dim, num_classes))
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        return self.head(self.embed(x, mask))
+
+    def embed(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """The sign's "fingerprint": the pooled feature vector before the classifier."""
         mask = mask.bool()
         # A sequence with no valid frames would make attention produce NaN.
         mask = mask | (~mask.any(1, keepdim=True) & (torch.arange(mask.shape[1], device=mask.device) == 0))
@@ -99,4 +103,4 @@ class CNNTransformer(nn.Module):
         # Attention pooling: learn which frames matter most.
         score = self.attn_pool(h).squeeze(-1).masked_fill(~mask, float("-inf"))
         w = torch.softmax(score, dim=1).unsqueeze(-1)
-        return self.head((h * w).sum(1))
+        return (h * w).sum(1)

@@ -27,3 +27,6 @@ Thumbs.db
 # Downloaded MediaPipe model
 assets/
 *.task
+
+# Per-user corrections (personal data)
+user_data/

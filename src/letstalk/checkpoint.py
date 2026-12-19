@@ -42,6 +42,15 @@ class Predictor:
         self.metrics = ckpt.get("metrics", {})
 
     @torch.inference_mode()
+    def embed(self, frames: np.ndarray) -> np.ndarray:
+        """Unit-length fingerprint of a raw ``(T, 543, 3)`` sign clip."""
+        x, mask = preprocess(frames, self.cfg)
+        x = torch.from_numpy(x)[None].to(self.device)
+        m = torch.from_numpy(mask)[None].to(self.device)
+        e = self.model.embed(x, m)[0]
+        return torch.nn.functional.normalize(e, dim=0).cpu().numpy()
+
+    @torch.inference_mode()
     def predict_proba(self, frames: np.ndarray) -> np.ndarray:
         x, mask = preprocess(frames, self.cfg)
         x = torch.from_numpy(x)[None].to(self.device)
