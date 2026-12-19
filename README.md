@@ -100,6 +100,8 @@ docs/DATASETS.md             dataset and model survey
 
 ## Roadmap
 
+Day-by-day plan (20–26 Dec 2026): [docs/ROADMAP.md](docs/ROADMAP.md)
+
 1. ✅ Pipeline, models, training, real-time app
 2. ASL: train on Google ISLR (250 signs), compare LSTM and CNN-Transformer
 3. Bangla: BdSLW60 → BdSLW401, transfer from the ASL model
