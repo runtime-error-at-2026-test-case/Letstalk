@@ -44,19 +44,30 @@ def signer_split(df: pd.DataFrame, val_frac: float = 0.15, seed: int = 42) -> tu
 
 
 class Augmenter:
-    """Random geometric and temporal changes applied to normalised points."""
+    """Random geometric and temporal changes applied to normalised points.
+
+    Temporal changes mimic the live camera. Every clip is resampled to a fixed
+    length afterwards, so a uniform time stretch would have no effect. Instead:
+
+    * **subsample:** keep every 1st/2nd/3rd frame, so ~30 fps dataset clips
+      also look like the 10-15 fps a laptop delivers live;
+    * **trim:** cut up to ``trim`` of the clip at each end, like the live
+      segmenter starting or stopping a little early or late;
+    * **frame drop:** drop random frames, giving the uneven timing of a busy CPU.
+    """
 
     def __init__(
         self,
         scale: float = 0.15,
         rotate_deg: float = 15.0,
         shift: float = 0.1,
-        time_stretch: tuple[float, float] = (0.8, 1.2),
+        strides: tuple[int, ...] = (1, 2, 3),
+        trim: float = 0.1,
         frame_drop: float = 0.1,
         seed: int | None = None,
     ):
         self.scale, self.rotate, self.shift = scale, np.deg2rad(rotate_deg), shift
-        self.time_stretch, self.frame_drop = time_stretch, frame_drop
+        self.strides, self.trim, self.frame_drop = strides, trim, frame_drop
         self.rng = np.random.default_rng(seed)
 
     def __call__(self, pts: np.ndarray, rng: np.random.Generator | None = None) -> np.ndarray:
@@ -66,14 +77,17 @@ class Augmenter:
         s = r.uniform(1 - self.scale, 1 + self.scale, size=2).astype(np.float32)
         pts = (pts @ rot.T) * s + r.uniform(-self.shift, self.shift, size=2).astype(np.float32)
 
+        # Each temporal step is skipped if it would leave fewer than 4 frames.
+        stride = int(r.choice(self.strides))
+        if len(pts) // stride >= 4:
+            pts = pts[int(r.integers(stride)) :: stride]
         t = len(pts)
-        if t > 4:
-            new_t = max(2, int(round(t * r.uniform(*self.time_stretch))))
-            idx = np.clip(np.round(np.linspace(0, t - 1, new_t)).astype(int), 0, t - 1)
-            pts = pts[idx]
-            keep = r.random(len(pts)) >= self.frame_drop
-            if keep.sum() >= 2:
-                pts = pts[keep]
+        cut = int(t * self.trim)
+        if cut and t - 2 * cut >= 4:
+            pts = pts[int(r.integers(cut + 1)) : t - int(r.integers(cut + 1))]
+        keep = r.random(len(pts)) >= self.frame_drop
+        if keep.sum() >= 4:
+            pts = pts[keep]
         return pts.astype(np.float32)
 
 

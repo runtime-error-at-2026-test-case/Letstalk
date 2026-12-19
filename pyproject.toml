@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 app = ["pyvirtualcam>=0.11", "pyttsx3>=2.90"]
 dev = ["pytest>=8"]
+data = ["kaggle>=1.6", "six"]  # kaggle 2.x imports six without declaring it
 
 [tool.setuptools.packages.find]
 where = ["src"]

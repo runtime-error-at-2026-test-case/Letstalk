@@ -37,18 +37,27 @@ right/wrong reward, so corrections are used directly as labels.
 ## Day 1 · Sat 20 Dec: Live app check + data access
 **Goal:** the webcam app runs smoothly, and both datasets are reachable.
 
-- [ ] Run `python app.py`. Check that the window opens, the landmarks follow your hands, and FPS is above 15
-- [ ] Fix whatever the live run shows (camera backend, slow start, resolution, mirrored hands)
-- [ ] Create a Kaggle account, accept the **asl-signs** competition rules, and create an API token
-- [ ] Download **BdSLW60** from Kaggle (`hasaniut/bdslw60`) to `data/raw/bdslw60`
-- [ ] Record 3 test signs with `python -m letstalk.record` and check the clips look right
-- [ ] Add `RESULTS.md` (an empty results log)
+- [x] Camera + speed diagnostic: `python -m letstalk.camcheck` (results in [RESULTS.md](RESULTS.md))
+- [x] Fix what it found: DSHOW camera stuck at 7.5 fps → MSMF at 30 fps; MSMF opening took 9–30 s → 1.2 s;
+      threaded capture; real timestamps for MediaPipe. Loop went from ~5 fps to 13.8 fps (on battery)
+- [x] Make features and sign segmentation independent of frame rate (the live loop runs at ~14 fps, datasets at ~30)
+- [x] Add `RESULTS.md` (results log)
+- [x] Install the Kaggle CLI in `.venv`
+- [ ] **You:** plug in the laptop, switch to the *Best performance* power mode, run `camcheck` again (target ≥ 15 fps)
+- [ ] **You:** run `camcheck` with both hands up, then with only your **right** hand up (it should say "right hand")
+- [ ] **You:** run `python app.py`. Does the window open, and do the landmarks follow your hands?
+- [ ] **You:** create a Kaggle account, accept the **asl-signs** competition rules, and save an API token to `%USERPROFILE%\.kaggle\kaggle.json`
+- [ ] Download **BdSLW60** from Kaggle to `data/raw/bdslw60` (once the token is in place; check its size first)
+- [ ] **You:** record 3 test signs with `python -m letstalk.record` and check the clips look right
 
-**Done when:** live preview works at 15+ FPS, and BdSLW60 is on disk.
+**Done when:** live preview works at 15+ FPS (or the target is revised with measurements), hand
+sides are confirmed, and BdSLW60 is on disk.
 
 ## Day 2 · Sun 21 Dec: English model (CNN-Transformer)
 **Goal:** the first trained ASL model.
 
+- [ ] **First:** measure ISLR's real frame rate and clip lengths, then pick `--seq-len` from them
+      (64 is a guess; features assume ~30 fps data)
 - [ ] Add `notebooks/train_kaggle.ipynb`: clone the repo, run `prepare_islr`, run `train`, save the checkpoint
 - [ ] Quick run on 2,000 clips to catch bugs (`--limit 2000`, 3 epochs)
 - [ ] Full run: `--model cnn_transformer`, 60 epochs, on Kaggle GPU
@@ -68,13 +77,15 @@ right/wrong reward, so corrections are used directly as labels.
 - [ ] Tune the correction memory on the real model: measure fingerprint similarity for
       same-sign vs different-sign clips and set `AdaptivePredictor.threshold` (default 0.9 is a guess)
 - [ ] Move to future work if short on time: ONNX export
+- [ ] **Evening:** start BdSLW60 landmark extraction overnight (~13 h in one process, see RESULTS.md).
+      Add `--workers N` to `extract_videos` first, to use all 4 CPU cores
 
 **Done when:** the comparison table and the memory threshold are in `RESULTS.md`.
 
 ## Day 4 · Tue 23 Dec: Bangla model (BdSLW60)
 **Goal:** the first Bangla model, built on the English one.
 
-- [ ] Extract landmarks: `python -m letstalk.data.extract_videos --src data/raw/bdslw60 --out data/bdslw60 --signer-regex "^(U\d+)"`
+- [ ] Finish landmark extraction (started on Day 3 evening): `python -m letstalk.data.extract_videos --src data/raw/bdslw60 --out data/bdslw60 --signer-regex "^(U\d+)"`
       (check the file-name pattern first)
 - [ ] Train from scratch vs `--init` from the ASL checkpoint (transfer learning), and compare
 - [ ] Test live with Bangla captions
@@ -85,7 +96,8 @@ right/wrong reward, so corrections are used directly as labels.
 ## Day 5 · Wed 24 Dec: Bangla at scale + speech
 **Goal:** a bigger Bangla vocabulary, and spoken output in both languages.
 
-- [ ] Download **BdSLW401**, extract landmarks (long job: run it overnight in the background), and train
+- [ ] **BdSLW401:** full extraction would take ~140 h here. Use a 100-word subset, or extract in
+      parallel in Kaggle notebooks; then train
 - [ ] Bangla text-to-speech: install a Windows Bengali voice (`--voice`), falling back to gTTS
 - [ ] Switch language in the app (`--lang en|bn` picks the checkpoint and voice)
 - [ ] **Corrections in the app:** after each sign, show the top 5 guesses numbered 1–5; the
@@ -136,7 +148,7 @@ right/wrong reward, so corrections are used directly as labels.
 | Risk | Plan |
 |---|---|
 | Kaggle GPU quota or the competition data isn't accessible | Train on a 100-sign subset on the laptop CPU overnight, or use Google Colab |
-| BdSLW401 extraction too slow | Use `--every-nth 2`, run overnight, or stay with BdSLW60 |
+| Video extraction too slow (BdSLW60 ~13 h, BdSLW401 ~140 h measured estimate) | Parallel workers, `--every-nth 2`, Kaggle notebooks, a subset of BdSLW401, or stay with BdSLW60 |
 | Live accuracy much lower than validation | Record your own clips, fine-tune, raise the threshold |
 | Virtual camera doesn't work | Fall back to sharing the app window in the call |
 | Corrections override the wrong signs | Raise the memory threshold; require 2 matching corrections before overriding |

@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from letstalk.camera import ThreadedCamera
 from letstalk.extractor import HolisticExtractor
 from letstalk.realtime.overlay import Overlay
 
@@ -41,18 +42,23 @@ def main(argv=None) -> None:
     labels = json.loads(labels_path.read_text(encoding="utf-8")) if labels_path.exists() else {}
     labels.setdefault(args.sign, len(labels))
 
-    cap = cv2.VideoCapture(args.camera)
+    try:
+        cam = ThreadedCamera(args.camera)
+    except OSError as e:
+        raise SystemExit(str(e)) from None
     overlay = Overlay()
+    print("loading MediaPipe (takes ~15 s the first time)...")
     rows = []
     try:
         with HolisticExtractor() as ext:
             for k in range(args.count):
                 start = time.time()
                 while (left := 3 - (time.time() - start)) > 0:  # countdown
-                    ok, frame = cap.read()
-                    if not ok:
-                        raise SystemExit("camera returned no frames")
-                    ext(frame)
+                    frame, t = cam.read()
+                    if frame is None:
+                        raise SystemExit("camera stopped sending frames")
+                    frame = frame.copy()
+                    ext(frame, t * 1000)
                     ext.draw(frame)
                     view = overlay.draw(cv2.flip(frame, 1), f"{args.sign}  {k + 1}/{args.count}",
                                         f"get ready… {left:.0f}", False)
@@ -61,10 +67,11 @@ def main(argv=None) -> None:
                         return
                 frames, start = [], time.time()
                 while time.time() - start < args.seconds:
-                    ok, frame = cap.read()
-                    if not ok:
+                    frame, t = cam.read()
+                    if frame is None:
                         break
-                    frames.append(ext(frame))
+                    frame = frame.copy()
+                    frames.append(ext(frame, t * 1000))
                     ext.draw(frame)
                     view = overlay.draw(cv2.flip(frame, 1), f"{args.sign}  {k + 1}/{args.count}", "recording", True)
                     cv2.imshow("Letstalk recorder", view)
@@ -74,7 +81,7 @@ def main(argv=None) -> None:
                 np.save(args.out / rel, np.stack(frames))
                 rows.append({"path": rel.as_posix(), "sign": args.sign, "signer": args.signer})
     finally:
-        cap.release()
+        cam.release()
         cv2.destroyAllWindows()
         if rows:
             index = pd.concat([index, pd.DataFrame(rows)], ignore_index=True)

@@ -95,18 +95,20 @@ def mirror(points: np.ndarray) -> np.ndarray:
 def resample(points: np.ndarray, seq_len: int) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(seq_len, P, 2)`` and a boolean mask of real frames.
 
-    Longer sequences are linearly interpolated down; shorter ones are kept as
-    is and zero-padded at the end (mask = False for padding).
+    Every sign is linearly interpolated to exactly ``seq_len`` steps, longer
+    ones compressed and shorter ones stretched. This makes the features
+    independent of frame rate: the live loop runs at ~14 fps on a laptop CPU,
+    while datasets are probably ~30 fps, and with padding the same sign would
+    look different. Velocity then means "movement per 1/seq_len of the sign".
+    Only an empty input gives padding (mask all False).
     """
     t = len(points)
     mask = np.zeros(seq_len, dtype=bool)
     if t == 0:
         return np.zeros((seq_len, *points.shape[1:]), np.float32), mask
-    if t <= seq_len:
-        out = np.zeros((seq_len, *points.shape[1:]), np.float32)
-        out[:t] = points
-        mask[:t] = True
-        return out, mask
+    if t == 1:
+        mask[:] = True
+        return np.repeat(points.astype(np.float32), seq_len, axis=0), mask
     pos = np.linspace(0, t - 1, seq_len)
     lo = np.floor(pos).astype(int)
     hi = np.minimum(lo + 1, t - 1)

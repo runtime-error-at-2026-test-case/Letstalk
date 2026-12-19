@@ -35,6 +35,7 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu   # or the CUDA build from pytorch.org
 pip install -r requirements.txt
 pytest
+python -m letstalk.camcheck     # camera + speed check, no window
 ```
 
 ## Usage

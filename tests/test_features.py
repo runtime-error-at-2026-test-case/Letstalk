@@ -21,11 +21,35 @@ def test_preprocess_shape_and_no_nan():
     assert np.isfinite(x).all()
 
 
-def test_short_sequence_is_padded_and_masked():
+def test_short_sequence_is_stretched_not_padded():
     cfg = FeatureConfig(seq_len=64)
     x, mask = preprocess(fake_sequence(10), cfg)
-    assert mask.sum() == 10
-    assert np.all(x[10:] == 0)
+    assert mask.all()
+    assert np.abs(x[-10:]).sum() > 0
+
+
+def test_features_do_not_depend_on_frame_rate():
+    """The same smooth motion captured at 30 fps and at 10 fps gives nearly the same features."""
+    from letstalk import landmarks as lm
+
+    def motion(n_frames):
+        # A curved path (one full circle), which linear interpolation can only
+        # approximate, so this test can fail if frame rate leaks into features.
+        seq = fake_sequence(n_frames, motion=0.0)
+        t = np.linspace(0, 1, n_frames, dtype=np.float32)
+        seq[:, lm.RIGHT_HAND, 0] += (0.1 * np.cos(2 * np.pi * t))[:, None]
+        seq[:, lm.RIGHT_HAND, 1] += (0.1 * np.sin(2 * np.pi * t))[:, None]
+        return seq
+
+    cfg = FeatureConfig(seq_len=32)
+    fast, _ = preprocess(motion(60), cfg)  # 2 s at 30 fps
+    slow, _ = preprocess(motion(20), cfg)  # 2 s at 10 fps
+    # Measured: max difference 0.004 on features up to ~1.3 (0.3%).
+    np.testing.assert_allclose(fast, slow, atol=0.01)
+    # Zero-padding instead (the old behaviour) would differ by far more.
+    padded = np.zeros_like(fast)
+    padded[:20] = slow[np.linspace(0, cfg.seq_len - 1, 20).astype(int)]
+    assert np.abs(fast - padded).max() > 0.1
 
 
 def test_normalize_is_translation_and_scale_invariant():
@@ -72,3 +96,15 @@ def test_overlay_renders_bangla_without_error():
     out = Overlay(size=24).draw(frame, "আমি ভালো আছি", "status", True)
     assert out.shape == frame.shape
     assert out[-40:].any()  # caption pixels were drawn
+
+
+def test_augmenter_changes_timing_and_keeps_enough_frames():
+    from letstalk.data.dataset import Augmenter
+
+    pts = normalize(select_points(fake_sequence(60)))
+    aug = Augmenter(seed=0)
+    lengths = {len(aug(pts)) for _ in range(30)}
+    assert len(lengths) > 3  # subsampling/trimming/dropping vary the clip
+    assert min(lengths) >= 4 and max(lengths) <= 60
+    short = normalize(select_points(fake_sequence(5)))
+    assert len(aug(short)) >= 4  # very short clips are never destroyed

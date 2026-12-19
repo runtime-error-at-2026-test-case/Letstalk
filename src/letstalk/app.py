@@ -19,6 +19,7 @@ import time
 import cv2
 import numpy as np
 
+from letstalk.camera import ThreadedCamera
 from letstalk.extractor import HolisticExtractor
 from letstalk.realtime.overlay import Overlay
 from letstalk.realtime.recognizer import RecognizerConfig, SignRecognizer
@@ -40,8 +41,10 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="trained checkpoint (.pt); omit for landmark preview")
     ap.add_argument("--camera", type=int, default=0)
-    ap.add_argument("--width", type=int, default=960)
-    ap.add_argument("--height", type=int, default=540)
+    ap.add_argument("--width", type=int, default=640)
+    ap.add_argument("--height", type=int, default=480)
+    ap.add_argument("--backend", default=None, choices=["MSMF", "DSHOW", "ANY"],
+                    help="camera backend (default: MSMF first, it is ~4x faster than DSHOW here)")
     ap.add_argument("--threshold", type=float, default=0.55, help="confidence needed to accept a word")
     ap.add_argument("--speak", action="store_true", help="read recognised words aloud")
     ap.add_argument("--voice", default=None, help="part of an installed voice name, e.g. 'Bangla'")
@@ -68,15 +71,12 @@ def main(argv=None) -> None:
 
         speaker = Speaker(voice=args.voice)
 
-    cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW if hasattr(cv2, "CAP_DSHOW") else cv2.CAP_ANY)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
-    if not cap.isOpened():
-        raise SystemExit(f"cannot open camera {args.camera}")
-    ok, frame = cap.read()
-    if not ok:
-        raise SystemExit("camera returned no frames")
-    h, w = frame.shape[:2]
+    try:
+        cam = ThreadedCamera(args.camera, args.width, args.height, backend=args.backend)
+    except OSError as e:
+        raise SystemExit(str(e)) from None
+    h, w = cam.shape[:2]
+    print(f"camera {args.camera}: {w}x{h} via {cam.backend}")
 
     vcam = None
     if args.virtual_cam:
@@ -89,16 +89,20 @@ def main(argv=None) -> None:
     fps = FPS()
     status = "no model loaded: landmark preview" if recognizer is None else "ready, start signing"
 
+    print("loading MediaPipe (takes ~15 s the first time)...")
     try:
         with HolisticExtractor() as extractor:
+            print("running. Press q in the video window to quit.")
             while True:
-                ok, frame = cap.read()
-                if not ok:
+                frame, t = cam.read()
+                if frame is None:
+                    print("camera stopped sending frames")
                     break
+                frame = frame.copy()  # the camera thread keeps writing new frames
                 # Landmarks come from the un-mirrored frame, as in the training data.
-                landmarks = extractor(frame)
+                landmarks = extractor(frame, t * 1000)
                 if recognizer is not None:
-                    event = recognizer.update(landmarks)
+                    event = recognizer.update(landmarks, t)
                     if event is not None:
                         top = ", ".join(f"{s} {p:.0%}" for s, p in event.candidates[:3])
                         status = f"» {event.word}   ({top})" if event.word else f"not sure ({top})"
@@ -127,7 +131,7 @@ def main(argv=None) -> None:
                     elif key == ord("s") and speaker:
                         speaker.say(recognizer.sentence)
     finally:
-        cap.release()
+        cam.release()
         cv2.destroyAllWindows()
         if vcam is not None:
             vcam.close()
