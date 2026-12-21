@@ -60,10 +60,16 @@ sides are confirmed, and BdSLW60 is on disk.
 
 - [ ] **First:** measure ISLR's real frame rate and clip lengths, then pick `--seq-len` from them
       (64 is a guess; features assume ~30 fps data)
+      - [x] Tooling (21 Dec): `python -m letstalk.data.stats` reports hand-frame counts and suggests `--seq-len`;
+            notebook step 1b runs it and passes the result to training. ISLR is expected to have only a frame counter,
+            no timestamps (`prepare_islr` now prints the columns to confirm), so ~30 fps stays an assumption
+      - [x] `prepare_islr` checks the parquet row order (face, left hand, pose, right hand) and stops on a mismatch
 - [x] Add `notebooks/train_colab.ipynb` and a packed dataset format (one `frames.npy` with the 59 used points),
       so the dataset fits on Drive and `prepare_islr` reads the Kaggle zip without unzipping
 - [ ] **You:** add `KAGGLE_USERNAME` and `KAGGLE_KEY` as Colab Secrets, then run step 1 of the notebook (CPU runtime)
 - [ ] Quick run on 2,000 clips to catch bugs (`--limit 2000`, 3 epochs)
+      - [x] Tooling (21 Dec): `train.py --limit N` and a notebook quick-run cell (writes to local disk, not Drive)
+      - [x] `train.py --resume`: the full state is saved every epoch, so a Colab disconnect no longer restarts training
 - [ ] Full run: `--model cnn_transformer`, 60 epochs, on the Colab GPU (check seconds/epoch first)
 - [ ] Download the checkpoint into `checkpoints/` and test it live with `python app.py --model ...`
 - [ ] Log top-1/top-5 accuracy on held-out signers

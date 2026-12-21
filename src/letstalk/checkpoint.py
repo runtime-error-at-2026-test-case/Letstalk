@@ -12,7 +12,7 @@ from letstalk.models import build_model
 
 
 def save_checkpoint(path: str | Path, model, model_name: str, model_kwargs: dict, cfg: FeatureConfig,
-                    labels: dict[str, int], metrics: dict | None = None) -> None:
+                    labels: dict[str, int], metrics: dict | None = None, extra: dict | None = None) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
@@ -22,6 +22,7 @@ def save_checkpoint(path: str | Path, model, model_name: str, model_kwargs: dict
             "labels": labels,
             "state_dict": model.state_dict(),
             "metrics": metrics or {},
+            **(extra or {}),
         },
         path,
     )

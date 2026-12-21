@@ -57,6 +57,13 @@ assumed a fixed frame rate:
 | Loop fps with both hands up, plugged in, Best performance mode | _to do_ |
 | 3 recorded test signs look right | _to do_ |
 
+## Day 2 · ISLR clip lengths (`python -m letstalk.data.stats`, Colab step 1b)
+_To do: needs the packed ISLR dataset._ Copy the report lines here: clips, signers, raw and hand-frame
+percentiles, clips with no hand, and the chosen `--seq-len`.
+
+**Frame rate:** probably not measurable from ISLR's files (expected: a frame counter, no timestamps;
+`prepare_islr` prints the real column names, so record them here). Until then it is an **assumption** (~30 fps).
+
 ## Day 2–3 · English models
 | Model | Top-1 (unseen signers) | Top-5 | CPU ms/sign | Parameters |
 |---|---|---|---|---|
@@ -64,6 +71,10 @@ assumed a fixed frame rate:
 | LSTM | | | 4.0 | 1.62 M |
 
 (CPU times measured 19 Dec on random weights, 64 steps, 4 threads.)
+
+**Caveat for the report:** the best epoch is chosen on the same held-out signers whose accuracy is reported,
+so the figure is slightly optimistic. Day 3's `letstalk.evaluate` should either use a separate test split of
+signers or state this.
 
 ## Video extraction cost (for Days 4–5)
 Measured 19 Dec: MediaPipe reload between videos 0.5 s, 36 ms per empty frame, 50–63 ms per

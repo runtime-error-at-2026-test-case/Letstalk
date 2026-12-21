@@ -44,3 +44,14 @@ def test_forward_is_head_of_embed(name):
     mask = torch.ones(2, CFG.seq_len, dtype=torch.bool)
     with torch.no_grad():
         torch.testing.assert_close(model(x, mask), model.head(model.embed(x, mask)))
+
+
+@pytest.mark.parametrize("name", ["lstm", "cnn_transformer"])
+@pytest.mark.parametrize("seq_len", [32, 128])  # the range data.stats can suggest
+def test_every_suggested_seq_len_works(name, seq_len):
+    cfg = FeatureConfig(seq_len=seq_len)
+    model = build_model(name, cfg.n_features, num_classes=4)
+    x = torch.randn(2, seq_len, cfg.n_features)
+    out = model(x, torch.ones(2, seq_len, dtype=torch.bool))
+    out.sum().backward()
+    assert out.shape == (2, 4) and torch.isfinite(out).all()

@@ -3,6 +3,12 @@
     python -m letstalk.train --data data/islr --model cnn_transformer --epochs 60
     python -m letstalk.train --data data/islr --model lstm --epochs 60
 
+    # Quick bug check on a random 2,000 clips:
+    python -m letstalk.train --data data/islr --limit 2000 --epochs 3
+
+    # Continue after an interruption (e.g. a Colab disconnect), same arguments plus --resume:
+    python -m letstalk.train --data data/islr --model cnn_transformer --epochs 60 --resume
+
     # Bangla, starting from the ASL model (transfer learning):
     python -m letstalk.train --data data/bdslw401 --init checkpoints/islr_cnn_transformer.pt
 
@@ -51,6 +57,11 @@ def load_init(model: nn.Module, path: str) -> None:
     print(f"init: loaded {len(kept)}/{len(own)} tensors from {path}")
 
 
+def last_path(out: Path) -> Path:
+    """Where the resumable training state for checkpoint ``out`` is kept."""
+    return out.with_suffix(".last.pt")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", required=True, type=Path)
@@ -66,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--init", default=None, help="checkpoint to start from (transfer learning)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--limit", type=int, default=None, help="train on a random N clips only (quick bug check)")
+    ap.add_argument("--resume", action="store_true", help="continue from <out>.last.pt if it exists")
     args = ap.parse_args(argv)
 
     torch.manual_seed(args.seed)
@@ -74,6 +87,8 @@ def main(argv: list[str] | None = None) -> None:
     out = args.out or Path("checkpoints") / f"{args.data.name}_{args.model}.pt"
 
     df, labels = load_index(args.data)
+    if args.limit and args.limit < len(df):
+        df = df.sample(n=args.limit, random_state=args.seed).reset_index(drop=True)
     train_df, val_df = signer_split(df, args.val_frac, args.seed)
     cfg = FeatureConfig(seq_len=args.seq_len)
     print(f"{len(labels)} signs | train {len(train_df)} | val {len(val_df)} | device {device}")
@@ -100,8 +115,28 @@ def main(argv: list[str] | None = None) -> None:
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=0.1)
     loss_fn = nn.CrossEntropyLoss(label_smoothing=args.label_smoothing)
 
-    best, history = -1.0, []
-    for epoch in range(1, args.epochs + 1):
+    # Arguments that must not change between a run and its --resume.
+    run_args = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()
+                if k in ("data", "model", "epochs", "batch_size", "lr", "weight_decay", "label_smoothing",
+                         "seq_len", "val_frac", "seed", "limit", "init")}
+    last = last_path(out)
+    best, history, start = -1.0, [], 1
+    if args.resume and last.exists():
+        state = torch.load(last, map_location=device, weights_only=False)
+        changed = {k: (state["args"].get(k), v) for k, v in run_args.items() if state["args"].get(k) != v}
+        if changed:
+            raise SystemExit(f"--resume: these arguments differ from the saved run (saved, now): {changed}. "
+                             f"Use the saved values, or delete {last} to start over.")
+        model.load_state_dict(state["model"])
+        opt.load_state_dict(state["opt"])
+        sched.load_state_dict(state["sched"])
+        best, history, start = state["best"], state["history"], state["epoch"] + 1
+        torch.set_rng_state(state["torch_rng"].cpu())
+        print(f"resumed after epoch {state['epoch']} (best val top1 {best:.3f})")
+    elif args.resume:
+        print(f"--resume: no {last}, starting from scratch")
+
+    for epoch in range(start, args.epochs + 1):
         model.train()
         t0, total, n = time.time(), 0.0, 0
         for x, m, y in train_dl:
@@ -120,10 +155,15 @@ def main(argv: list[str] | None = None) -> None:
         flag = ""
         if metrics["top1"] > best:
             best = metrics["top1"]
-            save_checkpoint(out, model, args.model, model_kwargs, cfg, labels, metrics)
+            save_checkpoint(out, model, args.model, model_kwargs, cfg, labels, metrics, extra={"train_args": run_args})
             flag = "  * saved"
         print(f"epoch {epoch:3d} loss {metrics['loss']:.3f} val top1 {metrics['top1']:.3f} "
-              f"top5 {metrics['top5']:.3f} ({time.time() - t0:.0f}s){flag}")
+              f"top5 {metrics['top5']:.3f} ({time.time() - t0:.0f}s){flag}", flush=True)
+        tmp = last.with_name(last.name + ".tmp")
+        torch.save({"args": run_args, "epoch": epoch, "best": best, "history": history,
+                    "model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+                    "torch_rng": torch.get_rng_state()}, tmp)
+        tmp.replace(last)  # never leave a half-written state file
 
     out.with_suffix(".history.json").write_text(json.dumps(history, indent=1))
     print(f"best val top1 {best:.3f} -> {out}")

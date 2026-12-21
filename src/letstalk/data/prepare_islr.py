@@ -24,19 +24,47 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 from tqdm import tqdm
 
 from letstalk import landmarks as lm
 from letstalk.data.packed import write_packed
 
 
-def load_parquet(path) -> np.ndarray:
+EXPECTED_TYPES = np.array(
+    ["face"] * lm.N_FACE + ["left_hand"] * lm.N_HAND + ["pose"] * lm.N_POSE + ["right_hand"] * lm.N_HAND
+)
+EXPECTED_INDEX = np.concatenate([np.arange(lm.N_FACE), np.arange(lm.N_HAND), np.arange(lm.N_POSE), np.arange(lm.N_HAND)])
+
+
+def check_layout(df: pd.DataFrame, name="parquet") -> None:
+    """Fail loudly if rows are not in the order ``landmarks.py`` assumes.
+
+    The reshape to (T, 543, 3) trusts row order, so a file in another order would
+    silently feed the wrong points to the model. Columns that are absent are not checked.
+    """
+    if "frame" in df.columns:
+        frames = df["frame"].to_numpy().reshape(-1, lm.N_LANDMARKS)
+        if not (frames == frames[:, :1]).all():
+            raise ValueError(f"{name}: each block of {lm.N_LANDMARKS} rows must be one frame")
+    first = df.iloc[: lm.N_LANDMARKS]
+    if "type" in df.columns and not (first["type"].to_numpy() == EXPECTED_TYPES).all():
+        raise ValueError(f"{name}: landmark types are not in the order face, left_hand, pose, right_hand")
+    if "landmark_index" in df.columns and not (first["landmark_index"].to_numpy() == EXPECTED_INDEX).all():
+        raise ValueError(f"{name}: landmark_index is not in ascending order within each part")
+
+
+def load_parquet(path, check: bool = True) -> np.ndarray:
     """Read one ISLR parquet file (path or file object) into (T, 543, 3) float32, NaN for missing."""
-    df = pd.read_parquet(path, columns=["x", "y", "z"])
-    data = df.to_numpy(dtype=np.float32)
-    n_frames = len(data) // lm.N_LANDMARKS
-    if n_frames * lm.N_LANDMARKS != len(data):
-        raise ValueError(f"{path}: {len(data)} rows is not a multiple of {lm.N_LANDMARKS}")
+    pf = pq.ParquetFile(path)
+    wanted = ["frame", "type", "landmark_index", "x", "y", "z"] if check else ["x", "y", "z"]
+    df = pf.read(columns=[c for c in wanted if c in pf.schema_arrow.names]).to_pandas()
+    n_frames = len(df) // lm.N_LANDMARKS
+    if n_frames * lm.N_LANDMARKS != len(df):
+        raise ValueError(f"{path}: {len(df)} rows is not a multiple of {lm.N_LANDMARKS}")
+    if check and n_frames:
+        check_layout(df, str(path))
+    data = df[["x", "y", "z"]].to_numpy(dtype=np.float32)
     return data.reshape(n_frames, lm.N_LANDMARKS, 3)
 
 
@@ -67,6 +95,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.limit:
         meta = meta.head(args.limit)
     label_map = json.loads(src.read_bytes("sign_to_prediction_index_map.json"))
+    if len(meta):
+        # Shown once so the real file layout (e.g. whether there are timestamps) is on record.
+        first = pq.ParquetFile(io.BytesIO(src.read_bytes(meta["path"].iloc[0])))
+        print(f"parquet columns: {first.schema_arrow.names} ({first.metadata.num_rows} rows in the first clip)")
 
     if args.format == "packed":
         paths = meta["path"].tolist()

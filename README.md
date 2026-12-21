@@ -72,11 +72,16 @@ python -m letstalk.record --out data/my_signs --sign hello --signer me --count 2
 **2. Train** (validation holds out whole signers):
 
 ```powershell
+python -m letstalk.data.stats --data data/islr               # clip lengths, suggested --seq-len
+python -m letstalk.train --data data/islr --limit 2000 --epochs 3   # quick bug check
 python -m letstalk.train --data data/islr --model cnn_transformer
 python -m letstalk.train --data data/islr --model lstm
 # Bangla, starting from the ASL model:
 python -m letstalk.train --data data/bdslw60 --init checkpoints/islr_cnn_transformer.pt
 ```
+
+After every epoch the full training state is saved next to the checkpoint (`<name>.last.pt`).
+If a run is interrupted, repeat the same command with `--resume` to continue from there.
 
 **3. Run:**
 
