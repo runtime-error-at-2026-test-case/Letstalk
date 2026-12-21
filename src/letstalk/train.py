@@ -79,6 +79,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--limit", type=int, default=None, help="train on a random N clips only (quick bug check)")
     ap.add_argument("--resume", action="store_true", help="continue from <out>.last.pt if it exists")
+    ap.add_argument("--max-minutes", type=float, default=None,
+                    help="stop cleanly before this much time is used (e.g. a Kaggle/Colab session limit); "
+                         "continue later with --resume")
     args = ap.parse_args(argv)
 
     torch.manual_seed(args.seed)
@@ -112,13 +115,18 @@ def main(argv: list[str] | None = None) -> None:
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     steps = args.epochs * max(1, len(train_dl))
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=0.1)
+    # 10% warm-up; at least 2.5 steps so very short runs don't hit a zero-length warm-up in OneCycleLR.
+    pct_start = min(0.3, max(0.1, 2.5 / steps))
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=pct_start)
     loss_fn = nn.CrossEntropyLoss(label_smoothing=args.label_smoothing)
 
-    # Arguments that must not change between a run and its --resume.
-    run_args = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()
-                if k in ("data", "model", "epochs", "batch_size", "lr", "weight_decay", "label_smoothing",
-                         "seq_len", "val_frac", "seed", "limit", "init")}
+    # Arguments that must not change between a run and its --resume. Paths are compared by
+    # name only, so a run can continue on another machine (e.g. a new Kaggle session).
+    run_args = {k: v for k, v in vars(args).items()
+                if k in ("model", "epochs", "batch_size", "lr", "weight_decay", "label_smoothing",
+                         "seq_len", "val_frac", "seed", "limit")}
+    run_args["data"] = Path(args.data).name
+    run_args["init"] = Path(args.init).name if args.init else None
     last = last_path(out)
     best, history, start = -1.0, [], 1
     if args.resume and last.exists():
@@ -136,7 +144,15 @@ def main(argv: list[str] | None = None) -> None:
     elif args.resume:
         print(f"--resume: no {last}, starting from scratch")
 
+    t_start, longest_epoch, finished = time.time(), 0.0, True
     for epoch in range(start, args.epochs + 1):
+        if args.max_minutes is not None and epoch > start:
+            # Stop if one more epoch (plus 10% margin) would not fit in the budget.
+            if time.time() - t_start + 1.1 * longest_epoch > args.max_minutes * 60:
+                print(f"time budget of {args.max_minutes:g} min reached after epoch {epoch - 1}: "
+                      f"run the same command with --resume to continue", flush=True)
+                finished = False
+                break
         model.train()
         t0, total, n = time.time(), 0.0, 0
         for x, m, y in train_dl:
@@ -164,9 +180,12 @@ def main(argv: list[str] | None = None) -> None:
                     "model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
                     "torch_rng": torch.get_rng_state()}, tmp)
         tmp.replace(last)  # never leave a half-written state file
+        longest_epoch = max(longest_epoch, time.time() - t0)
 
     out.with_suffix(".history.json").write_text(json.dumps(history, indent=1))
-    print(f"best val top1 {best:.3f} -> {out}")
+    done = len(history) and history[-1]["epoch"]
+    status = "finished" if finished else f"paused at epoch {done}/{args.epochs}"
+    print(f"{status}: best val top1 {best:.3f} -> {out}")
 
 
 if __name__ == "__main__":

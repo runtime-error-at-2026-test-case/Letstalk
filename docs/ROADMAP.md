@@ -24,7 +24,11 @@ right/wrong reward, so corrections are used directly as labels.
 
 ### Hardware plan
 - **This laptop** (CPU + 2 GB MX230): live app, data conversion, small Bangla training runs.
-- **Google Colab** (free T4 GPU) with the data on **Google Drive**: training, using
+- **Kaggle notebooks** (free GPU, ~30 h/week, 12 h per session), chosen 21 Dec as the main training route:
+  [notebooks/train_kaggle.ipynb](../notebooks/train_kaggle.ipynb). The competition data is attached as input
+  (no download), training stops cleanly before the 12 h limit (`--max-minutes`) and continues in the next session
+  from the attached output (`--resume`).
+- **Google Colab** (free T4 GPU) with the data on **Google Drive**, as a fallback: training, using
   [notebooks/train_colab.ipynb](../notebooks/train_colab.ipynb). The ~40 GB ISLR zip is downloaded to
   Colab's temporary disk and packed straight from the zip to ~2 GB (estimate) on Drive, since free Drive has 15 GB.
   Colab sessions can end after a few hours: checkpoints are saved to Drive after every improving epoch.
@@ -67,10 +71,13 @@ sides are confirmed, and BdSLW60 is on disk.
 - [x] Add `notebooks/train_colab.ipynb` and a packed dataset format (one `frames.npy` with the 59 used points),
       so the dataset fits on Drive and `prepare_islr` reads the Kaggle zip without unzipping
 - [ ] **You:** add `KAGGLE_USERNAME` and `KAGGLE_KEY` as Colab Secrets, then run step 1 of the notebook (CPU runtime)
+      — replaced 21 Dec by Kaggle: import `notebooks/train_kaggle.ipynb`, attach `asl-signs`, GPU + Internet on, Save & Run All
+      - [x] Kaggle notebook added (21 Dec) and smoke-tested locally on a fake `/kaggle` layout over two sessions
+            (pack → pause on time budget → continue from the attached output)
 - [ ] Quick run on 2,000 clips to catch bugs (`--limit 2000`, 3 epochs)
       - [x] Tooling (21 Dec): `train.py --limit N` and a notebook quick-run cell (writes to local disk, not Drive)
       - [x] `train.py --resume`: the full state is saved every epoch, so a Colab disconnect no longer restarts training
-- [ ] Full run: `--model cnn_transformer`, 60 epochs, on the Colab GPU (check seconds/epoch first)
+- [ ] Full run: `--model cnn_transformer`, 60 epochs, on the Kaggle GPU (check seconds/epoch first)
 - [ ] Download the checkpoint into `checkpoints/` and test it live with `python app.py --model ...`
 - [ ] Log top-1/top-5 accuracy on held-out signers
 
@@ -80,7 +87,7 @@ sides are confirmed, and BdSLW60 is on disk.
 ## Day 3 · Mon 22 Dec: LSTM baseline + evaluation
 **Goal:** a fair comparison of the two models. This is the core of the report.
 
-- [ ] Train `--model lstm` with the same settings on Colab
+- [ ] Train `--model lstm` with the same settings on Kaggle (same notebook, `MODEL = 'lstm'`)
 - [ ] Add `letstalk.evaluate`: accuracy, per-sign accuracy, confusion matrix, CPU latency, model size
 - [ ] Results table: LSTM vs CNN-Transformer (accuracy · ms/sign · parameters)
 - [ ] Tune live recognition: confidence threshold, pause length, minimum sign length

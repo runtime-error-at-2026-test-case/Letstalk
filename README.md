@@ -40,6 +40,13 @@ python -m letstalk.camcheck     # camera + speed check, no window
 
 ## Usage
 
+**Training on Kaggle (main route):** create a notebook from
+[notebooks/train_kaggle.ipynb](notebooks/train_kaggle.ipynb) (*File → Import Notebook*), set the accelerator to
+GPU, turn Internet on, add the `asl-signs` competition as input, and *Save Version → Save & Run All*. It packs
+the data, picks `--seq-len`, runs a quick check, then trains within Kaggle's 12-hour limit. To continue a run,
+attach the notebook's own output as input and run it again. Download `checkpoints/islr_<model>.pt` from the
+Output tab.
+
 **Training on Google Colab with the data on Google Drive:** open
 [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) in Colab (*File → Open notebook → GitHub*) and
 follow its steps. It downloads the dataset, packs it to Drive, and saves the trained models to

@@ -57,3 +57,31 @@ def test_resume_refuses_changed_arguments(tiny_dataset, tmp_path):
 def test_resume_without_state_starts_fresh(tiny_dataset, tmp_path, capsys):
     run(tiny_dataset, tmp_path / "m.pt", "--epochs", "1", "--resume")
     assert "starting from scratch" in capsys.readouterr().out
+
+
+def test_time_budget_stops_cleanly_and_resume_finishes(tiny_dataset, tmp_path, monkeypatch, capsys):
+    out = tmp_path / "m.pt"
+    clock = iter(range(0, 10_000, 60))  # every time.time() call advances one minute
+    monkeypatch.setattr(train.time, "time", lambda: next(clock))
+    run(tiny_dataset, out, "--epochs", "5", "--max-minutes", "4")
+    printed = capsys.readouterr().out
+    assert "time budget of 4 min reached" in printed and "paused at epoch" in printed
+    paused = torch.load(train.last_path(out), weights_only=False)["epoch"]
+    assert 1 <= paused < 5
+
+    monkeypatch.undo()
+    run(tiny_dataset, out, "--epochs", "5", "--resume")
+    assert f"resumed after epoch {paused}" in capsys.readouterr().out
+    history = json.loads(out.with_suffix(".history.json").read_text())
+    assert [h["epoch"] for h in history] == [1, 2, 3, 4, 5]
+
+
+def test_resume_on_another_machine_path(tiny_dataset, tmp_path):
+    """Same dataset name in a different folder (e.g. /kaggle/input vs /kaggle/working) still resumes."""
+    import shutil
+    out = tmp_path / "m.pt"
+    run(tiny_dataset, out, "--epochs", "2", "--max-minutes", "0")
+    moved = tmp_path / "elsewhere" / tiny_dataset.name
+    shutil.copytree(tiny_dataset, moved)
+    run(moved, out, "--epochs", "2", "--resume")
+    assert torch.load(train.last_path(out), weights_only=False)["epoch"] == 2
