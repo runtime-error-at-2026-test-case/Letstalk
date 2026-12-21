@@ -87,6 +87,14 @@ python -m letstalk.train --data data/islr --model lstm
 python -m letstalk.train --data data/bdslw60 --init checkpoints/islr_cnn_transformer.pt
 ```
 
+**Evaluate** on the signers the model never saw (the split is rebuilt from the checkpoint): accuracy per sign,
+most common mistakes, confusion matrix, CPU speed, model size, and a suggested correction-memory threshold.
+Results go to `reports/<checkpoint name>/`.
+
+```powershell
+python -m letstalk.evaluate --model checkpoints/islr_cnn_transformer.pt --data data/islr
+```
+
 After every epoch the full training state is saved next to the checkpoint (`<name>.last.pt`).
 If a run is interrupted, repeat the same command with `--resume` to continue from there.
 

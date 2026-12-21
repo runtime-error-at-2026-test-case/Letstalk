@@ -30,3 +30,6 @@ assets/
 
 # Per-user corrections (personal data)
 user_data/
+
+# Evaluation output (numbers are copied into docs/RESULTS.md)
+reports/

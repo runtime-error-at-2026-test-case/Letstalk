@@ -110,7 +110,11 @@ class AdaptivePredictor:
     confidence is the cosine similarity rather than a probability.
     """
 
-    def __init__(self, predictor, memory: CorrectionMemory, threshold: float = 0.9, margin: float = 0.03):
+    # Measured 22 Dec on the first ISLR CNN-Transformer (docs/RESULTS.md): within one person's clips, 0.6 is
+    # reached by 41% of same-sign pairs but only 0.10% of different-sign pairs (the old guess, 0.9: 6% and 0%).
+    DEFAULT_THRESHOLD = 0.6
+
+    def __init__(self, predictor, memory: CorrectionMemory, threshold: float = DEFAULT_THRESHOLD, margin: float = 0.03):
         self.predictor = predictor
         self.memory = memory
         self.threshold = threshold  # how close a clip must be to a corrected example
