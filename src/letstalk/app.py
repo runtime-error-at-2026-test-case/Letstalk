@@ -4,7 +4,14 @@
     python app.py --model checkpoints/bdslw401_cnn_transformer.pt --speak --virtual-cam
     python app.py                      # no model: landmark preview only
 
+    python app.py --lang bn --user sudha                             # with corrections
+
 Keys:  q / Esc quit · c clear sentence · Backspace undo last word · s speak sentence
+
+With --user NAME the app learns from corrections (saved in user_data/NAME/):
+    1-5    the last sign was this guess        n      type another word
+    b      pause and go back to an earlier sign (again: one further back)
+    Space  cancel the pause                    z      undo the last correction
 
 --virtual-cam sends the captioned video to a virtual webcam, so you can pick
 "OBS Virtual Camera" as the camera in Zoom / Meet / WhatsApp / Teams.
@@ -15,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -23,6 +31,25 @@ from letstalk.camera import ThreadedCamera
 from letstalk.extractor import HolisticExtractor
 from letstalk.realtime.overlay import Overlay
 from letstalk.realtime.recognizer import RecognizerConfig, SignRecognizer
+
+
+# First one that exists is used, best model first.
+CHECKPOINTS = {
+    "en": ["asl_all_cnn_transformer.pt", "islr_cnn_transformer.pt", "islr_lstm.pt"],
+    "bn": ["bdslw60_cnn_transformer.pt", "bdslw60_cnn_transformer_scratch.pt"],
+}
+
+
+def default_checkpoint(lang: str, folder: Path = Path("checkpoints")) -> str:
+    for name in CHECKPOINTS[lang]:
+        if (folder / name).exists():
+            return str(folder / name)
+    raise SystemExit(f"no trained '{lang}' model in {folder}/ (looked for: {', '.join(CHECKPOINTS[lang])})")
+
+
+def language(classes: list[str]) -> str:
+    """"bn" if the model's signs are written in Bangla, else "en"."""
+    return "bn" if any("\u0980" <= ch <= "\u09ff" for word in classes for ch in word) else "en"
 
 
 class FPS:
@@ -40,30 +67,83 @@ class FPS:
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="trained checkpoint (.pt); omit for landmark preview")
+    ap.add_argument("--lang", choices=sorted(CHECKPOINTS), help="use the trained model for this language (instead of --model)")
+    ap.add_argument("--user", help="your name: learn from your corrections")
+    ap.add_argument("--user-data", type=Path, default=Path("user_data"))
     ap.add_argument("--camera", type=int, default=0)
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--height", type=int, default=480)
     ap.add_argument("--backend", default=None, choices=["MSMF", "DSHOW", "ANY"],
                     help="camera backend (default: MSMF first, it is ~4x faster than DSHOW here)")
-    ap.add_argument("--threshold", type=float, default=0.55, help="confidence needed to accept a word")
+    ap.add_argument("--threshold", type=float, default=RecognizerConfig.threshold, help="confidence needed to accept a word")
+    d = RecognizerConfig()
+    ap.add_argument("--rest", type=float, default=d.rest_duration, help="seconds without hands that end a sign")
+    ap.add_argument("--still", type=float, default=d.still_duration, help="seconds of still hands that end a sign")
+    ap.add_argument("--min-sign", type=float, default=d.min_duration, help="ignore signs shorter than this (seconds)")
+    ap.add_argument("--max-sign", type=float, default=d.max_duration, help="longest sign before a forced decision")
     ap.add_argument("--speak", action="store_true", help="read recognised words aloud")
     ap.add_argument("--voice", default=None, help="part of an installed voice name, e.g. 'Bangla'")
     ap.add_argument("--virtual-cam", action="store_true", help="output to a virtual webcam")
     ap.add_argument("--font", default=None, help="TTF/TTC font with Bangla glyphs (default: Nirmala UI)")
     ap.add_argument("--no-landmarks", action="store_true", help="hide the skeleton drawing")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.lang and args.model:
+        ap.error("use --lang or --model, not both")
+    if args.lang:
+        args.model = default_checkpoint(args.lang)
+    if args.user is not None:
+        if not args.model:
+            ap.error("--user needs --lang or --model")
+        if not args.user.strip() or Path(args.user).name != args.user or args.user == "..":
+            ap.error("--user must be a plain name")
+    return args
+
+
+def recognizer_config(args) -> RecognizerConfig:
+    return RecognizerConfig(min_duration=args.min_sign, max_duration=args.max_sign, rest_duration=args.rest,
+                            still_duration=args.still, threshold=args.threshold)
+
+
+def correction_key(key: int, corrector, ask_word) -> str | None:
+    """Handle a correction key. Returns the new status line, or None if nothing happened."""
+    if ord("1") <= key <= ord("5") or key == ord("n"):
+        if corrector.current is None:
+            return None
+        label = corrector.correct(ask_word() or "") if key == ord("n") else corrector.pick(key - ord("0"))
+        return f"learned: {label}   (z = undo)" if label else None
+    if key == ord("b"):
+        corrector.back()
+        return corrector.describe()
+    if key == ord(" ") and corrector.paused:
+        corrector.resume()
+        return "ready"
+    if key == ord("z"):
+        label = corrector.undo()
+        return f"correction '{label}' removed" if label else "no correction to undo"
+    return None
 
 
 def main(argv=None) -> None:
     args = parse_args(argv)
 
-    recognizer = None
+    recognizer = corrector = None
     if args.model:
         from letstalk.checkpoint import Predictor
 
         predictor = Predictor(args.model)
-        recognizer = SignRecognizer(predictor.predict, RecognizerConfig(threshold=args.threshold))
         print(f"loaded {args.model}: {len(predictor.classes)} signs {predictor.metrics}")
+        if args.user:
+            from letstalk.memory import AdaptivePredictor, CorrectionMemory
+            from letstalk.realtime.corrections import Corrector, ask_word
+
+            # One folder per language, so Bangla corrections never match English signs.
+            memory = CorrectionMemory(args.user_data / args.user / language(predictor.classes), predictor.embed)
+            adaptive = AdaptivePredictor(predictor, memory)
+            recognizer = SignRecognizer(adaptive.predict, recognizer_config(args))
+            corrector = Corrector(adaptive, recognizer)
+            print(f"{args.user}: {len(memory)} corrections loaded from {memory.root}")
+        else:
+            recognizer = SignRecognizer(predictor.predict, recognizer_config(args))
 
     speaker = None
     if args.speak:
@@ -101,11 +181,15 @@ def main(argv=None) -> None:
                 frame = frame.copy()  # the camera thread keeps writing new frames
                 # Landmarks come from the un-mirrored frame, as in the training data.
                 landmarks = extractor(frame, t * 1000)
-                if recognizer is not None:
+                if recognizer is not None and not (corrector and corrector.paused):
                     event = recognizer.update(landmarks, t)
                     if event is not None:
+                        if corrector:
+                            corrector.add(event)
                         top = ", ".join(f"{s} {p:.0%}" for s, p in event.candidates[:3])
                         status = f"» {event.word}   ({top})" if event.word else f"not sure ({top})"
+                        if corrector:
+                            status = corrector.describe()  # numbered guesses, for the keys 1-5
                         if event.word and speaker:
                             speaker.say(event.word)
 
@@ -130,6 +214,8 @@ def main(argv=None) -> None:
                         recognizer.undo()
                     elif key == ord("s") and speaker:
                         speaker.say(recognizer.sentence)
+                    elif corrector:
+                        status = correction_key(key, corrector, ask_word) or status
     finally:
         cam.release()
         cv2.destroyAllWindows()

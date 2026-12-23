@@ -63,11 +63,15 @@ def write_packed(
     labels: dict[str, int],
     shard_size: int = 5000,
     desc: str = "packing",
+    map_fn: Callable = map,
+    columns: dict[str, Sequence] | None = None,
 ) -> Path:
     """Pack ``len(items)`` clips into ``out``.
 
     ``items[i]`` is ``(sign, signer)`` and ``load(i)`` returns clip i's frames
-    in either layout. Finished shards in ``out/shards`` are reused.
+    in either layout. Finished shards in ``out/shards`` are reused. ``map_fn`` may
+    load clips in parallel, but must yield them in order, like ``map``.
+    ``columns`` are extra per-clip columns for ``index.csv`` (e.g. ``split``).
     """
     out = Path(out)
     shard_dir = out / "shards"
@@ -90,7 +94,7 @@ def write_packed(
             path = shard_dir / f"part_{s:05d}.npz"
             lo, hi = s * shard_size, min((s + 1) * shard_size, len(items))
             if not path.exists():
-                clips = [to_selected(load(i)) for i in range(lo, hi)]
+                clips = [to_selected(c) for c in map_fn(load, range(lo, hi))]
                 frames = np.concatenate(clips) if clips else np.zeros((0, lm.N_SELECTED, 2), np.float32)
                 tmp = path.with_name(path.stem + ".tmp.npz")
                 np.savez(tmp, frames=frames, lengths=np.array([len(c) for c in clips], np.int64))
@@ -111,7 +115,8 @@ def write_packed(
         np.save(f, frames_all.astype(np.float32, copy=False))
     tmp.replace(out / FRAMES_FILE)
     pd.DataFrame(
-        {"sign": [s for s, _ in items], "signer": [g for _, g in items], "start": starts, "length": lengths_all}
+        {"sign": [s for s, _ in items], "signer": [g for _, g in items], "start": starts, "length": lengths_all,
+         **(columns or {})}
     ).to_csv(out / "index.csv", index=False, encoding="utf-8")
     (out / "labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / META_FILE).write_text(

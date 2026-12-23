@@ -126,7 +126,14 @@ class SignRecognizer:
                 return self._finish(keep)
             return None
 
-        self._absent_since = None
+        if self._absent_since is not None:
+            # The hands were lost for a moment (common mid-sign) and are back. Speed across the gap is
+            # unknown: distance / gap time would make moving hands look still. Leave the gap out of the
+            # stillness clock instead.
+            if self._still_since is not None:
+                self._still_since += t - self._prev_t
+            self._prev_hand = None
+            self._absent_since = None
         if self._prev_hand is not None and t > self._prev_t:
             speed = self._movement(hands, self._prev_hand) / (t - self._prev_t)
             if speed < self.cfg.still_speed:

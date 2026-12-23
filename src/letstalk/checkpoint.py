@@ -41,6 +41,7 @@ class Predictor:
         self.model.eval().to(device)
         self.device = device
         self.metrics = ckpt.get("metrics", {})
+        self.train_args = ckpt.get("train_args", {})
 
     @torch.inference_mode()
     def embed(self, frames: np.ndarray) -> np.ndarray:

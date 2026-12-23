@@ -3,7 +3,7 @@
 When the model gets a sign wrong, the user says what it really meant. The clip
 is saved with that label in the user's own folder::
 
-    user_data/<user>/
+    user_data/<user>/<en|bn>/
         corrections.csv     path,label,predicted,created
         clips/*.npy         raw (T, 543, 3) landmarks
 
@@ -110,25 +110,34 @@ class AdaptivePredictor:
     confidence is the cosine similarity rather than a probability.
     """
 
-    # Measured 22 Dec on the first ISLR CNN-Transformer (docs/RESULTS.md): within one person's clips, 0.6 is
-    # reached by 41% of same-sign pairs but only 0.10% of different-sign pairs (the old guess, 0.9: 6% and 0%).
-    DEFAULT_THRESHOLD = 0.6
+    # Measured 23 Dec by simulating users with held-out ISLR signers (docs/RESULTS.md). A fixed threshold of 0.6 let
+    # many stored corrections override signs the model had right; comparing with the model's own confidence doesn't.
+    DEFAULT_THRESHOLD = 0.5
+    DEFAULT_LEAD = 0.1
+    SURE_MATCH = 0.9  # this close always wins, so a confidently wrong sign can be corrected too
 
-    def __init__(self, predictor, memory: CorrectionMemory, threshold: float = DEFAULT_THRESHOLD, margin: float = 0.03):
+    def __init__(self, predictor, memory: CorrectionMemory, threshold: float = DEFAULT_THRESHOLD, margin: float = 0.03,
+                 lead: float = DEFAULT_LEAD):
         self.predictor = predictor
         self.memory = memory
         self.threshold = threshold  # how close a clip must be to a corrected example
         self.margin = margin  # how much it must beat other taught labels
+        self.lead = lead  # how much the similarity must beat the model's confidence
         self.last_frames: np.ndarray | None = None
         self.last_candidates: list[tuple[str, float]] = []
         self.last_source = "model"
+
+    def wins(self, similarity: float, confidence: float) -> bool:
+        """Is a correction this similar worth more than the model's guess with this confidence?"""
+        return similarity >= max(self.threshold, min(confidence + self.lead, self.SURE_MATCH))
 
     def predict(self, frames: np.ndarray, top_k: int = 5) -> list[tuple[str, float]]:
         self.last_frames = frames
         candidates = self.predictor.predict(frames, top_k=top_k)
         self.last_source = "model"
         m = self.memory.match(self.predictor.embed(frames)) if len(self.memory) else None
-        if m and m.similarity >= self.threshold and m.similarity - m.runner_up >= self.margin:
+        confidence = candidates[0][1] if candidates else 0.0
+        if m and m.similarity - m.runner_up >= self.margin and self.wins(m.similarity, confidence):
             candidates = [(m.label, m.similarity)] + [(w, p) for w, p in candidates if w != m.label]
             candidates = candidates[:top_k]
             self.last_source = "memory"

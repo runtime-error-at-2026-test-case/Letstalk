@@ -76,3 +76,14 @@ def test_empty_label_rejected(predictor, tmp_path):
     mem = CorrectionMemory(tmp_path / "me", predictor.embed)
     with pytest.raises(ValueError):
         mem.add(fake_sequence(10), "  ")
+
+
+@pytest.mark.parametrize("similarity,confidence,wins", [
+    (0.65, 0.80, False),  # the model is surer than the match: keep the model's word
+    (0.65, 0.50, True),
+    (0.45, 0.10, False),  # too far from any corrected sign
+    (0.95, 0.99, True),  # nearly the same clip: the user's word wins even over a confident model
+])
+def test_correction_must_beat_the_models_confidence(predictor, tmp_path, similarity, confidence, wins):
+    ap = AdaptivePredictor(predictor, CorrectionMemory(tmp_path / "me", predictor.embed))
+    assert ap.wins(similarity, confidence) is wins

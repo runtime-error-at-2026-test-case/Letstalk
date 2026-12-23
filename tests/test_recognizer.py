@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from letstalk import landmarks as lm
 from letstalk.realtime.recognizer import RecognizerConfig, SignRecognizer
 from tests.helpers import fake_sequence
 
@@ -98,3 +99,39 @@ def test_clear_and_undo():
     assert rec.words == ["a"]
     rec.clear()
     assert rec.sentence == ""
+
+
+def test_app_flags_reach_the_recognizer():
+    from letstalk.app import parse_args, recognizer_config
+
+    cfg = recognizer_config(parse_args(["--rest", "0.7", "--still", "0.5", "--min-sign", "0.3", "--max-sign", "4",
+                                        "--threshold", "0.6"]))
+    assert (cfg.rest_duration, cfg.still_duration, cfg.min_duration, cfg.max_duration, cfg.threshold) == (
+        0.7, 0.5, 0.3, 4.0, 0.6)
+    assert recognizer_config(parse_args([])) == RecognizerConfig()
+
+
+def without_hands(frames, start, stop):
+    out = frames.copy()
+    out[start:stop, lm.LEFT_HAND] = np.nan
+    out[start:stop, lm.RIGHT_HAND] = np.nan
+    return out
+
+
+def test_lost_hands_during_a_sign_do_not_count_as_still():
+    """Hands missed for one full circle (0.6 s) come back where they were: that is not a pause."""
+    clf = FakeClassifier()
+    rec = SignRecognizer(clf, RecognizerConfig(rest_duration=0.8))
+    sign = without_hands(fake_sequence(50), 15, 33)
+    feed(rec, np.concatenate([sign, fake_sequence(30, hands=False)]))
+    assert clf.calls == [50]
+
+
+def test_resting_hand_that_flickers_never_becomes_a_sign():
+    clf = FakeClassifier()
+    rec = SignRecognizer(clf, RecognizerConfig())
+    frames = fake_sequence(300, motion=0.0)
+    for i in range(5, 300, 10):
+        frames = without_hands(frames, i, i + 2)
+    feed(rec, frames)
+    assert clf.calls == []

@@ -12,8 +12,8 @@ never saw. Writes to ``--out`` (default ``reports/<checkpoint name>/``):
     confusion.npy    full confusion matrix (rows = true sign, columns = predicted)
     confusion.png    the matrix as a picture (if matplotlib is installed)
 
-**Fingerprint similarity** sets ``AdaptivePredictor.threshold`` (the correction
-memory). Cosine similarity is measured between pairs of held-out clips of the
+**Fingerprint similarity** describes how well corrections can be matched (the
+correction memory, whose rule in ``letstalk.memory`` also uses the model's confidence). Cosine similarity is measured between pairs of held-out clips of the
 same sign and of different signs. The suggested threshold lets only 1% of
 different-sign pairs through, so a correction rarely overrides an unrelated
 sign; the report also says what share of same-sign pairs still match.
@@ -48,12 +48,16 @@ def load_model(path: str | Path, device: str):
     return model.eval().to(device), cfg, labels, ckpt
 
 
-def held_out(data: Path, ckpt: dict, labels: dict[str, int]) -> pd.DataFrame:
-    """The validation signers of the training run that produced ``ckpt``."""
+def held_out(data: Path, ckpt: dict, labels: dict[str, int], split: str | None = None) -> pd.DataFrame:
+    """The validation signers of the training run that produced ``ckpt``, or the dataset's own ``split``."""
     args = ckpt.get("train_args") or {}
     df, data_labels = load_index(data)
     if data_labels != labels:
         raise SystemExit("the dataset's labels.json differs from the checkpoint's sign list")
+    if split:
+        if "split" not in df.columns:
+            raise SystemExit("--split needs a dataset with a split column (letstalk.data.combine or prepare_bdslw60)")
+        return df[df["split"] == split].reset_index(drop=True)
     limit, seed = args.get("limit"), args.get("seed", 42)
     if limit and limit < len(df):
         df = df.sample(n=limit, random_state=seed).reset_index(drop=True)
@@ -180,14 +184,15 @@ def save_plot(conf: np.ndarray, path: Path) -> bool:
 
 
 def evaluate(model_path: str | Path, data: str | Path, out: str | Path | None = None, batch_size: int = 256,
-             workers: int = 0, latency_clips: int = 50) -> dict:
+             workers: int = 0, latency_clips: int = 50,
+             split: str | None = None) -> dict:
     model_path, data = Path(model_path), Path(data)
-    out = Path(out) if out else Path("reports") / model_path.stem
+    out = Path(out) if out else Path("reports") / (model_path.stem + (f"_{split}" if split else ""))
     out.mkdir(parents=True, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model, cfg, labels, ckpt = load_model(model_path, device)
     classes = [s for s, _ in sorted(labels.items(), key=lambda kv: kv[1])]
-    val = held_out(data, ckpt, labels)
+    val = held_out(data, ckpt, labels, split)
     if len(val) == 0:
         raise SystemExit("no held-out clips: is this the dataset the model was trained on?")
     ds = LandmarkDataset(data, val, cfg)
@@ -197,7 +202,7 @@ def evaluate(model_path: str | Path, data: str | Path, out: str | Path | None = 
     top5, y, embs = predict_all(model, loader, device)
     summary, per_sign, confusions, conf = accuracy_tables(top5, y, classes)
     report = {
-        "checkpoint": str(model_path), "data": str(data), "model": ckpt["model_name"],
+        "checkpoint": str(model_path), "data": str(data), "split": split or "val", "model": ckpt["model_name"],
         "signers_held_out": int(val["signer"].nunique()), **summary,
         "train_metrics": ckpt.get("metrics", {}), "train_args": ckpt.get("train_args", {}),
         "parameters": int(sum(p.numel() for p in model.parameters())),
@@ -205,7 +210,8 @@ def evaluate(model_path: str | Path, data: str | Path, out: str | Path | None = 
         "cpu_latency": cpu_latency(model, ds, latency_clips),
         "fingerprint_similarity": similarity_stats(embs, y),
         "eval_seconds": round(time.time() - t, 1),
-        "note": "best epoch was chosen on these signers, so accuracy is slightly optimistic",
+        "note": ("signers not used for training or for choosing the best epoch" if (split or "val") != "val"
+                 else "best epoch was chosen on these signers, so accuracy is slightly optimistic"),
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     per_sign.to_csv(out / "per_sign.csv", index=False, encoding="utf-8")
@@ -231,7 +237,7 @@ def format_report(r: dict, per_sign: pd.DataFrame | None = None, confusions: pd.
             f"fingerprints: same-sign median {sim['same_sign']['p50']:.2f}, different-sign median "
             f"{sim['different_sign']['p50']:.2f}; suggested memory threshold {sim['suggested_threshold']} "
             f"(lets 1% of different-sign pairs through, keeps {sim['same_sign_pairs_above_threshold']:.0%} "
-            f"of same-sign pairs; current default 0.9 keeps {sim['same_sign_pairs_above_0.9']:.0%} and lets "
+            f"of same-sign pairs; a threshold of 0.9 keeps {sim['same_sign_pairs_above_0.9']:.0%} and lets "
             f"{sim['different_sign_pairs_above_0.9']:.1%} of different-sign pairs through)")
     if per_sign is not None:
         worst = per_sign[per_sign["clips"] > 0].head(10)
@@ -252,8 +258,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--latency-clips", type=int, default=50)
+    ap.add_argument("--split", default=None, choices=["val", "test", "test_islr"],
+                    help="for a combined dataset: which held-out people to score (see letstalk.data.combine)")
     args = ap.parse_args(argv)
-    r = evaluate(args.model, args.data, args.out, args.batch_size, args.workers, args.latency_clips)
+    r = evaluate(args.model, args.data, args.out, args.batch_size, args.workers, args.latency_clips, args.split)
     out = Path(r["out"])
     print(format_report(r, pd.read_csv(out / "per_sign.csv"), pd.read_csv(out / "confusions.csv")))
 

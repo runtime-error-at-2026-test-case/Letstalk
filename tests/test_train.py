@@ -85,3 +85,28 @@ def test_resume_on_another_machine_path(tiny_dataset, tmp_path):
     shutil.copytree(tiny_dataset, moved)
     run(moved, out, "--epochs", "2", "--resume")
     assert torch.load(train.last_path(out), weights_only=False)["epoch"] == 2
+
+
+def test_keep_handless_is_stored_and_used(tiny_dataset, tmp_path):
+    out = tmp_path / "m.pt"
+    run(tiny_dataset, out, "--epochs", "1", "--keep-handless")
+    ckpt = torch.load(out, weights_only=False)
+    assert ckpt["feature_config"]["drop_handless_frames"] is False
+    assert ckpt["train_args"]["keep_handless"] is True
+
+
+def test_resume_refuses_changed_handless_setting(tiny_dataset, tmp_path):
+    out = tmp_path / "m.pt"
+    run(tiny_dataset, out, "--epochs", "1")
+    with pytest.raises(SystemExit, match="keep_handless"):
+        run(tiny_dataset, out, "--epochs", "1", "--keep-handless", "--resume")
+
+
+def test_resume_accepts_a_run_saved_before_keep_handless_existed(tiny_dataset, tmp_path, capsys):
+    out = tmp_path / "m.pt"
+    run(tiny_dataset, out, "--epochs", "1")
+    state = torch.load(train.last_path(out), weights_only=False)
+    state["args"].pop("keep_handless", None)
+    torch.save(state, train.last_path(out))
+    run(tiny_dataset, out, "--epochs", "1", "--resume")
+    assert "resumed after epoch 1" in capsys.readouterr().out

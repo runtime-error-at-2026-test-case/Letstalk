@@ -30,8 +30,11 @@ def signer_split(df: pd.DataFrame, val_frac: float = 0.15, seed: int = 42) -> tu
 
     This measures how well the model works for *new people*, which is what
     matters for a real app. Falls back to a random split if there are too few
-    signers.
+    signers. A dataset with its own ``split`` column (``letstalk.data.combine``)
+    is split by that column instead; its test clips are in neither part.
     """
+    if "split" in df.columns:
+        return (df[df["split"] == "train"].reset_index(drop=True), df[df["split"] == "val"].reset_index(drop=True))
     rng = np.random.default_rng(seed)
     signers = np.array(sorted(df["signer"].dropna().astype(str).unique()), dtype=object)
     if len(signers) >= 4:

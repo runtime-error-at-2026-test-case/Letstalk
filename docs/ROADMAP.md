@@ -53,7 +53,7 @@ right/wrong reward, so corrections are used directly as labels.
 - [ ] **You:** run `camcheck` with both hands up, then with only your **right** hand up (it should say "right hand")
 - [x] **You:** run `python app.py`: the window opens and the landmarks follow your hands (confirmed 19 Dec)
 - [ ] **You:** create a Kaggle account, accept the **asl-signs** competition rules, and create an API token (for Colab it goes in Colab Secrets; for downloads on the laptop, in `%USERPROFILE%\.kaggle\kaggle.json`)
-- [ ] Download **BdSLW60** from Kaggle to `data/raw/bdslw60` (once the token is in place; check its size first)
+- [ ] Download **BdSLW60** from Kaggle to `data/raw/bdslw60` — superseded 23 Dec by the Kaggle notebook (Day 4), not run yet
 - [ ] **You:** record 3 test signs with `python -m letstalk.record` and check the clips look right
 
 **Done when:** live preview works at 15+ FPS (or the target is revised with measurements), hand
@@ -89,35 +89,53 @@ sides are confirmed, and BdSLW60 is on disk.
 ## Day 3 · Mon 22 Dec: LSTM baseline + evaluation
 **Goal:** a fair comparison of the two models. This is the core of the report.
 
-- [ ] Train `--model lstm` with the same settings on Kaggle (same notebook, `MODEL = 'lstm'`)
-- [ ] Add `letstalk.evaluate`: accuracy, per-sign accuracy, confusion matrix, CPU latency, model size
+- [x] Train `--model lstm` with the same settings on Kaggle (23 Dec): **56.6% / 77.3%**, best epoch 55
+- [x] Add `letstalk.evaluate`: accuracy, per-sign accuracy, confusion matrix, CPU latency, model size
       - [x] Built and tested 22 Dec (also measures fingerprint similarity for the memory threshold); added as
             step 7 of the Kaggle notebook
       - [x] Run on the CNN-Transformer (22 Dec, locally on the packed data from the Kaggle output): 68 of 250 signs
             below 50%; short clips (≤ 7 frames with a hand) score 29–48%; see RESULTS.md
-- [ ] Results table: LSTM vs CNN-Transformer (accuracy · ms/sign · parameters)
+- [x] Results table: LSTM vs CNN-Transformer (accuracy · ms/sign · parameters): 60.3% vs 56.6%; averaged 62.1% (23 Dec)
 - [ ] Tune live recognition: confidence threshold, pause length, minimum sign length
+      - [x] Offline (22 Dec): `letstalk.simulate` streams dataset clips through the live segmenter; fixed a bug that
+            cut signs when hands were briefly lost; app flags `--rest --still --min-sign --max-sign`
+      - [ ] **You:** on the webcam, compare the defaults, `--rest 0.5 --still 0.5`, and that plus `--min-sign 0.2`: the same
+            10 signs each (count right words), then 30 s of idle hand movement (count false words). Best one = default
 - [x] Tune the correction memory on the real model: measure fingerprint similarity for
       same-sign vs different-sign clips and set `AdaptivePredictor.threshold` (default 0.9 is a guess)
-      → **0.6** (22 Dec): within one person, 41% of same-sign pairs match and 0.10% of different-sign pairs
+      → **0.6** (22 Dec; replaced 23 Dec by a better rule, see Day 5): within one person, 41% of same-sign pairs match and 0.10% of different-sign pairs
 - [ ] **New (22 Dec):** improve the CNN-Transformer to reach the 75% target. Accuracy levelled off at 60% (not
       training length); first try keeping hand-less frames (arms and face stay visible), then lips
+      - [x] Tooling (22 Dec): `train.py --keep-handless` and `KEEP_HANDLESS` in the Kaggle notebook (own file names)
+      - [x] Pilot (22 Dec, 30 signs, LSTM): dropped 62.0%, kept 58.5%, kept with interpolated hands 60.9%. No gain, so
+            **don't spend a GPU run on it yet**; next idea: more lip points (needs repacking the dataset)
+- [ ] **More data (22 Dec):** train on ISLR + PopSign (same 250 signs, 47 signers)
+      - [x] `letstalk.data.combine`, `evaluate --split`, and `notebooks/train_kaggle_all.ipynb` (tested on a fake Kaggle layout)
+      - [ ] **You:** run the notebook on Kaggle, then compare `test_islr` with 60.3% and `test` with the paper's 84.2%
 - [ ] Move to future work if short on time: ONNX export
-- [ ] **Evening:** start BdSLW60 landmark extraction overnight (~13 h in one process, see RESULTS.md).
-      Add `--workers N` to `extract_videos` first, to use all 4 CPU cores
+- [ ] **Evening:** start BdSLW60 landmark extraction overnight — superseded 23 Dec by the Kaggle notebook (Day 4), not run yet
+      - [x] `extract_videos --workers N` runs several MediaPipe processes in parallel (22 Dec)
 
 **Done when:** the comparison table and the memory threshold are in `RESULTS.md`.
 
 ## Day 4 · Tue 23 Dec: Bangla model (BdSLW60)
 **Goal:** the first Bangla model, built on the English one.
 
-- [ ] Finish landmark extraction (started on Day 3 evening): `python -m letstalk.data.extract_videos --src data/raw/bdslw60 --out data/bdslw60 --signer-regex "^(U\d+)"`
-      (check the file-name pattern first)
+- [ ] Extract the landmarks, on Kaggle instead of the laptop (no download or API token needed)
+      - [x] Found 23 Dec: BdSLW60 is **not** one video per clip, so `extract_videos` can't be used. Each file is one signer
+            repeating one word (`U8W9F.mp4`), and `output1.json` holds the start and end frame of every clip
+      - [x] `letstalk.data.prepare_bdslw60` cuts the clips at the annotated frames, resumes, and sets the paper's test
+            signers (U4, U8) apart. Tested on small made-up videos, **not yet on the real dataset**
+      - [ ] **You:** run session 1 (CPU) of `notebooks/train_kaggle_bdslw60.ipynb`
+      - [ ] **You:** check the Bangla spelling of the 60 words in `prepare_bdslw60.py` **before** session 1
 - [ ] Train from scratch vs `--init` from the ASL checkpoint (transfer learning), and compare
+      - [x] `notebooks/train_kaggle_bdslw60.ipynb` does both and scores them on U4 and U8 (tested on a fake Kaggle layout)
+      - [ ] **You:** run session 2 (GPU), then put the checkpoint in `checkpoints/`
 - [ ] Test live with Bangla captions
 - [ ] Record your own BdSL clips for signs that fail, and fine-tune with them
 
-**Done when:** the live app shows Bangla words. **Target:** ≥ 85% top-1 on BdSLW60 unseen signers.
+**Done when:** the live app shows Bangla words. **Target:** ≥ 85% top-1 on BdSLW60 unseen signers
+(ambitious: the dataset paper's best model reached 75.1%).
 
 ## Day 5 · Wed 24 Dec: Bangla at scale + speech
 **Goal:** a bigger Bangla vocabulary, and spoken output in both languages.
@@ -126,12 +144,18 @@ sides are confirmed, and BdSLW60 is on disk.
       parallel in Kaggle notebooks; then train
 - [ ] Bangla text-to-speech: install a Windows Bengali voice (`--voice`), falling back to gTTS
 - [ ] Switch language in the app (`--lang en|bn` picks the checkpoint and voice)
+      - [x] `--lang` picks the checkpoint (23 Dec); the voice waits for Bangla speech
 - [ ] **Corrections in the app:** after each sign, show the top 5 guesses numbered 1–5; the
       user presses a number to correct it, or `n` to type a new word; `z` undoes the last correction.
       Use `AdaptivePredictor` + `CorrectionMemory` with `--user <name>`
-- [ ] **Retrain command:** `python -m letstalk.finetune --user <name>` fine-tunes on the user's
+      - [x] Built and tested without a camera (23 Dec). Also `b` = pause and go back to an earlier sign, because reaching
+            for the keyboard can look like a sign
+      - [ ] **You:** try it on the webcam
+- [x] **Retrain command** (23 Dec, measured on one simulated user): `python -m letstalk.finetune --user <name>` fine-tunes on the user's
       corrections plus a sample of the original data, and reports accuracy before and after
 - [ ] Test: correct a sign 2–3 times, then check it's recognised live
+      - [x] Simulated with held-out signers (23 Dec): this showed that the 0.6 threshold broke other signs, so corrections must
+            now also beat the model's confidence. See RESULTS.md
 
 **Done when:** a wrong sign can be corrected in the app and is recognised correctly afterwards.
 

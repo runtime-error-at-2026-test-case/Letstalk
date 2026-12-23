@@ -73,6 +73,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--weight-decay", type=float, default=0.05)
     ap.add_argument("--label-smoothing", type=float, default=0.1)
     ap.add_argument("--seq-len", type=int, default=64)
+    ap.add_argument("--keep-handless", action="store_true",
+                    help="keep frames where no hand was detected (arms and face are still visible)")
     ap.add_argument("--val-frac", type=float, default=0.15)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--init", default=None, help="checkpoint to start from (transfer learning)")
@@ -93,7 +95,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.limit and args.limit < len(df):
         df = df.sample(n=args.limit, random_state=args.seed).reset_index(drop=True)
     train_df, val_df = signer_split(df, args.val_frac, args.seed)
-    cfg = FeatureConfig(seq_len=args.seq_len)
+    cfg = FeatureConfig(seq_len=args.seq_len, drop_handless_frames=not args.keep_handless)
     print(f"{len(labels)} signs | train {len(train_df)} | val {len(val_df)} | device {device}")
 
     train_dl = DataLoader(
@@ -124,14 +126,15 @@ def main(argv: list[str] | None = None) -> None:
     # name only, so a run can continue on another machine (e.g. a new Kaggle session).
     run_args = {k: v for k, v in vars(args).items()
                 if k in ("model", "epochs", "batch_size", "lr", "weight_decay", "label_smoothing",
-                         "seq_len", "val_frac", "seed", "limit")}
+                         "seq_len", "val_frac", "seed", "limit", "keep_handless")}
     run_args["data"] = Path(args.data).name
     run_args["init"] = Path(args.init).name if args.init else None
     last = last_path(out)
     best, history, start = -1.0, [], 1
     if args.resume and last.exists():
         state = torch.load(last, map_location=device, weights_only=False)
-        changed = {k: (state["args"].get(k), v) for k, v in run_args.items() if state["args"].get(k) != v}
+        saved = {"keep_handless": False, **state["args"]}  # runs saved before the option existed
+        changed = {k: (saved.get(k), v) for k, v in run_args.items() if saved.get(k) != v}
         if changed:
             raise SystemExit(f"--resume: these arguments differ from the saved run (saved, now): {changed}. "
                              f"Use the saved values, or delete {last} to start over.")

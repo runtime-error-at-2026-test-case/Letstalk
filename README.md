@@ -64,10 +64,17 @@ the model uses (estimated ~2 GB instead of 20+). `extract_videos` writes the sam
 after an interruption if run again with the same arguments. An older per-file dataset can be packed with
 `python -m letstalk.data.packed --src <folder> --out <new folder>`.
 
-Bangla (BdSLW60 / BdSLW401 from Kaggle, one folder per sign):
+Bangla: use [notebooks/train_kaggle_bdslw60.ipynb](notebooks/train_kaggle_bdslw60.ipynb), which extracts and trains on Kaggle.
+BdSLW60 has long recordings with a list of clip positions, so it has its own converter:
 
 ```powershell
-python -m letstalk.data.extract_videos --src data/raw/bdslw60 --out data/bdslw60 --signer-regex "^(U\d+)"
+python -m letstalk.data.prepare_bdslw60 --src data/raw/bdslw60 --out data/bdslw60 --workers 2
+```
+
+Other video datasets with one folder per sign and one clip per file:
+
+```powershell
+python -m letstalk.data.extract_videos --src data/raw/videos --out data/videos --signer-regex "^(U\d+)" --workers 2
 ```
 
 Your own signs (any language):
@@ -95,6 +102,17 @@ Results go to `reports/<checkpoint name>/`.
 python -m letstalk.evaluate --model checkpoints/islr_cnn_transformer.pt --data data/islr
 ```
 
+**More ASL data (ISLR + PopSign, same 250 signs):** use [notebooks/train_kaggle_all.ipynb](notebooks/train_kaggle_all.ipynb).
+It merges both datasets with `letstalk.data.combine`, which finds people recorded in both and keeps test people out of
+training. Score a merged dataset's test people with `letstalk.evaluate ... --split test` (or `test_islr`).
+
+**Try live settings without a webcam:** stream held-out clips through the live segmenter and compare pause
+lengths, minimum sign length and thresholds.
+
+```powershell
+python -m letstalk.simulate --model checkpoints/islr_cnn_transformer.pt --data data/islr --rest-duration 0.2 0.5
+```
+
 After every epoch the full training state is saved next to the checkpoint (`<name>.last.pt`).
 If a run is interrupted, repeat the same command with `--resume` to continue from there.
 
@@ -105,6 +123,21 @@ python app.py                                               # landmark preview, 
 python app.py --model checkpoints/islr_cnn_transformer.pt --speak
 python app.py --model checkpoints/bdslw60_cnn_transformer.pt --virtual-cam
 ```
+
+**Teach it your signs:** start with `--user <name>` and correct mistakes while it runs. They are kept in `user_data/<name>/`.
+
+```powershell
+python app.py --lang en --user me
+```
+
+`1`–`5` the last sign was this guess · `n` type another word · `b` pause and go back to an earlier sign · `Space` cancel the
+pause · `z` undo the last correction. To build a personal model from the corrections (the shared model isn't changed):
+
+```powershell
+python -m letstalk.finetune --user me --model checkpoints/islr_cnn_transformer.pt --data data/islr
+```
+
+`--lang en` or `--lang bn` picks the trained model for you. If signs get cut or missed, try `--rest 0.5 --still 0.5` (seconds), then also `--min-sign 0.2`.
 
 Keys: `q` quit · `c` clear · `Backspace` undo last word · `s` speak sentence.
 `--virtual-cam` needs [OBS Studio](https://obsproject.com) installed on Windows. Then choose
@@ -123,8 +156,10 @@ src/letstalk/
   train.py                   training CLI
   checkpoint.py              save/load, Predictor (predict + embed)
   memory.py                  learns from user corrections (personal memory)
+  finetune.py                personal model from corrections + original data
+  evaluate.py, simulate.py   accuracy on unseen signers; live settings tested offline
   record.py                  record your own sign clips
-  realtime/                  recognizer (segmentation), overlay (Bangla text), speech
+  realtime/                  recognizer (segmentation), corrections, overlay (Bangla text), speech
   app.py                     webcam app
 tests/                       pytest suite (no camera or dataset needed)
 notebooks/train_colab.ipynb  training on Google Colab, data on Google Drive
