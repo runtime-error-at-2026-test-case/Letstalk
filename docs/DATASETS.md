@@ -41,7 +41,7 @@ Output should feed into any video-call app (via a virtual camera / caption overl
 ### 2a. Word-level video (the Bangla counterpart of Google ISLR)
 | Dataset | Size | Where |
 |---|---|---|
-| **BdSLW401** | 401 signs, ~102k samples, front + side views | Kaggle `hasanssl/bdslw401` ([paper](https://arxiv.org/html/2503.02360)) — **largest, use first** |
+| **BdSLW401** | 401 signs, ~102k samples, front + side views | Kaggle `hasanssl/bdslw401` ([paper](https://arxiv.org/html/2503.02360)) — **largest**. 52 GB, one clip per file, CC BY-NC-ND 4.0: don't publish extracted data |
 | **BdSLW60** | 60 signs, ~9.3k clips, 18 signers | Kaggle `hasaniut/bdslw60` ([arXiv 2402.08635](https://arxiv.org/abs/2402.08635)) — most-cited baseline |
 | **BdSLW102** | 102 word classes + 20 sentence classes | IEEE descriptor, Harvard Dataverse |
 | **SignBD-Word** | 200 words, 6k clips, 16 signers | 2023 paper |

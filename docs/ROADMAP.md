@@ -111,7 +111,10 @@ sides are confirmed, and BdSLW60 is on disk.
             **don't spend a GPU run on it yet**; next idea: more lip points (needs repacking the dataset)
 - [ ] **More data (22 Dec):** train on ISLR + PopSign (same 250 signs, 47 signers)
       - [x] `letstalk.data.combine`, `evaluate --split`, and `notebooks/train_kaggle_all.ipynb` (tested on a fake Kaggle layout)
-      - [ ] **You:** run the notebook on Kaggle, then compare `test_islr` with 60.3% and `test` with the paper's 84.2%
+      - [x] **You:** run the notebook on Kaggle (23 Dec): `test_islr` **66.5%** (was 60.3%), `test` **93.8%** (8 PopSign people).
+            The 75% target is still missed on the ISLR people. See RESULTS.md for what the two numbers mean
+      - [x] **You:** download `asl_all_cnn_transformer.pt` from that notebook's Output tab into `checkpoints/` (31 Dec; scores 66.5% on the laptop too)
+      - [ ] Then repeat the correction-rule simulation with it: the rule was tuned on the old model
 - [ ] Move to future work if short on time: ONNX export
 - [ ] **Evening:** start BdSLW60 landmark extraction overnight — superseded 23 Dec by the Kaggle notebook (Day 4), not run yet
       - [x] `extract_videos --workers N` runs several MediaPipe processes in parallel (22 Dec)
@@ -141,10 +144,16 @@ sides are confirmed, and BdSLW60 is on disk.
 **Goal:** a bigger Bangla vocabulary, and spoken output in both languages.
 
 - [ ] **BdSLW401:** full extraction would take ~140 h here. Use a 100-word subset, or extract in
-      parallel in Kaggle notebooks; then train
-- [ ] Bangla text-to-speech: install a Windows Bengali voice (`--voice`), falling back to gTTS
-- [ ] Switch language in the app (`--lang en|bn` picks the checkpoint and voice)
-      - [x] `--lang` picks the checkpoint (23 Dec); the voice waits for Bangla speech
+      parallel in Kaggle notebooks; then train. **First thing to cut if time is short**: BdSLW60 comes first
+      - [x] `letstalk.data.prepare_bdslw401` + `notebooks/train_kaggle_bdslw401.ipynb` (24 Dec): 100 words, front view. Tested on
+            made-up videos in a fake Kaggle layout, **not yet on the real dataset**
+      - [ ] **You:** check the spelling of the 40 new words in `prepare_bdslw401.py` before its session 1 (labels are saved then)
+      - [ ] **You:** after BdSLW60, run its session 1 (CPU) and session 2 (GPU)
+- [ ] Bangla text-to-speech with gTTS (24 Dec: **Windows has no Bangla voice**, so there is nothing to install there)
+      - [x] Built and tested without gTTS (24 Dec): Bangla goes to gTTS, English to Windows, sounds are kept in `speech_cache/`
+      - [ ] **You:** `pip install gTTS`, then listen: `python -m letstalk.realtime.speech hello চা`
+- [ ] Switch language in the app: `--lang en|bn` picks the checkpoint (23 Dec), and each word gets a voice of its own
+      language (24 Dec). Built; `--lang bn` can't be tried until there is a Bangla checkpoint
 - [ ] **Corrections in the app:** after each sign, show the top 5 guesses numbered 1–5; the
       user presses a number to correct it, or `n` to type a new word; `z` undoes the last correction.
       Use `AdaptivePredictor` + `CorrectionMemory` with `--user <name>`
@@ -163,12 +172,22 @@ sides are confirmed, and BdSLW60 is on disk.
 **Goal:** "it can be used with any app or video camera", and people can learn signs with it.
 
 - [ ] Install OBS Studio and test `--virtual-cam` in Google Meet, Zoom and WhatsApp desktop
+      - [x] Without OBS the app now explains what to install and keeps running, instead of crashing (25 Dec)
+      - [ ] **You:** install OBS Studio, then test a call. Ask the other person whether the captions read normally: call apps
+            usually mirror only your own preview
 - [ ] **Learning mode** (`--learn`): the app shows a word (English or Bangla), the learner signs
       it, and the app scores the attempt (right / close / try again) using the model and the
       fingerprint similarity. Track per-word scores in `user_data/<user>/progress.csv`, and bring
       back words the learner misses more often. Attempts are **never** saved as training data
+      - [x] Built and tested without a camera (25 Dec), including a 10-word session with recorded clips of a held-out person
+      - [ ] **You:** practise 10 words on the webcam: `.\run_en.bat --user me --learn`. Bangla needs a Bangla checkpoint first.
+            If it often says "too short", add `--rest 0.5 --still 0.5 --min-sign 0.2`
+      - [x] (31 Dec) After downloading `asl_all_cnn_transformer.pt`, run `letstalk.evaluate` on it before `--learn`: it measures the scoring rule
+            and which signs to leave out
 - [ ] Robustness tests: low light, different distance, sitting vs standing, left-handed signing
-- [ ] One-click launch: `run_en.bat` / `run_bn.bat`
+      - [x] Left-handed, offline (25 Dec): mirrored clips score 59.7% against 60.9%, a loss of about 1 point. See RESULTS.md
+      - [ ] **You:** low light, distance and standing on the webcam (the same 10 signs each time, count the right words)
+- [x] One-click launch: `run_en.bat` / `run_bn.bat` (25 Dec; `run_bn.bat` says so until there is a Bangla checkpoint)
 
 **Done when:** captions work in a video call, and a learner can practise 10 words with scores.
 
@@ -178,9 +197,13 @@ sides are confirmed, and BdSLW60 is on disk.
 - [ ] Morning: buffer for anything left over from Days 1–6
 - [ ] Record a 2–3 minute demo video (ASL and Bangla, the virtual camera in a call, correcting
       a wrong sign, learning mode)
+      - [x] Script with shots, commands and suggested signs: [DEMO.md](DEMO.md) (26 Dec)
+      - [ ] **You:** record it. The Bangla shot has to wait for a trained Bangla model
 - [ ] Final README: results, screenshots, how to run
-- [ ] Report or slides: problem, datasets, models, comparison table, limitations, future work
-- [ ] Tag the release `v1.0` on GitHub
+      - [x] Results, how to run, and pictures drawn offline (26 Dec)
+      - [ ] **You:** take a real webcam screenshot (`Win+Shift+S`) and add it
+- [x] Report: [REPORT.md](REPORT.md) with three figures from `docs/make_figures.py` (26 Dec). Add the webcam and Bangla results when they exist
+- [ ] **You:** tag the release `v1.0` on GitHub, after a webcam check with the new model
 
 **Done when:** `v1.0` is tagged, and the demo video and report are ready.
 

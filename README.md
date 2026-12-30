@@ -6,6 +6,21 @@ Real-time sign language recognition from a webcam, so a signer can talk with peo
 The recognised words appear as captions on the video, can be read aloud, and can be sent to a
 virtual webcam, so the app works with any video-call app (Zoom, Google Meet, WhatsApp desktop, Teams).
 
+## Results
+
+| Model | 3 unseen ISLR people | 8 unseen PopSign people |
+|---|---|---|
+| LSTM, trained on ISLR | 56.6% | |
+| CNN-Transformer, trained on ISLR | 60.3% | |
+| **CNN-Transformer, trained on ISLR + PopSign** | **66.5%** | **93.8%** |
+
+Top-1 accuracy over 250 ASL signs, on recorded clips. The target was 75% on the ISLR people. **Expect less on a live webcam:** in a simulated live
+run the ISLR-only model got 31–42% of signs exactly right. **There is no trained Bangla model yet**; its code and notebooks are ready.
+
+![Accuracy of the models](docs/img/model_comparison.png)
+
+More: [report](docs/REPORT.md) · [all measurements](docs/RESULTS.md) · [demo video script](docs/DEMO.md)
+
 ## How it works
 
 ```
@@ -71,6 +86,9 @@ BdSLW60 has long recordings with a list of clip positions, so it has its own con
 python -m letstalk.data.prepare_bdslw60 --src data/raw/bdslw60 --out data/bdslw60 --workers 2
 ```
 
+For 100 words, including those 60, there is [notebooks/train_kaggle_bdslw401.ipynb](notebooks/train_kaggle_bdslw401.ipynb)
+(`letstalk.data.prepare_bdslw401`). Keep its output private: BdSLW401 may not be redistributed.
+
 Other video datasets with one folder per sign and one clip per file:
 
 ```powershell
@@ -121,7 +139,16 @@ If a run is interrupted, repeat the same command with `--resume` to continue fro
 ```powershell
 python app.py                                               # landmark preview, no model
 python app.py --model checkpoints/islr_cnn_transformer.pt --speak
-python app.py --model checkpoints/bdslw60_cnn_transformer.pt --virtual-cam
+python app.py --lang en --speak --virtual-cam               # captions in a call app
+python app.py --lang bn --speak                             # Bangla, once a model is trained
+```
+
+**Speech:** `--speak` reads words aloud, each with a voice of its own language. Windows has no Bangla voice, so Bangla words are
+**sent to Google** (gTTS) the first time and then kept in `speech_cache/`. Get them all before a demo, so it works offline:
+
+```powershell
+python -m letstalk.realtime.speech hello চা                                         # try both voices
+python -m letstalk.realtime.speech --model checkpoints/bdslw60_cnn_transformer.pt   # get all words
 ```
 
 **Teach it your signs:** start with `--user <name>` and correct mistakes while it runs. They are kept in `user_data/<name>/`.
@@ -131,11 +158,33 @@ python app.py --lang en --user me
 ```
 
 `1`–`5` the last sign was this guess · `n` type another word · `b` pause and go back to an earlier sign · `Space` cancel the
-pause · `z` undo the last correction. To build a personal model from the corrections (the shared model isn't changed):
+pause · `z` undo the last correction.
+
+![Numbered guesses under the caption](docs/img/corrections.png)
+
+*Drawn offline from recorded clips, so the frame rate shown is not the live one.*
+
+To build a personal model from the corrections (the shared model isn't changed):
 
 ```powershell
 python -m letstalk.finetune --user me --model checkpoints/islr_cnn_transformer.pt --data data/islr
 ```
+
+**Practise signs (learning mode):** the app shows a word, you sign it, and it answers right, close or not yet. You get 3 tries per
+word, and words you miss come back more often. Only scores are saved (`user_data/<name>/progress.csv`), never your clips.
+
+```powershell
+python app.py --lang en --user me --learn
+```
+
+`Space` skip the word · `z` don't count the last attempt. The app doesn't show how a sign is made. A correct sign is sometimes
+marked "not yet" (about 1 in 5 in tests), so treat the result as a hint.
+
+![Practice mode](docs/img/learning_mode.png)
+
+*Drawn offline from recorded landmark clips.*
+
+**One click:** double-click `run_en.bat` or `run_bn.bat`. In a terminal they take the same options: `.\run_en.bat --user me --learn`.
 
 `--lang en` or `--lang bn` picks the trained model for you. If signs get cut or missed, try `--rest 0.5 --still 0.5` (seconds), then also `--min-sign 0.2`.
 
@@ -159,11 +208,20 @@ src/letstalk/
   finetune.py                personal model from corrections + original data
   evaluate.py, simulate.py   accuracy on unseen signers; live settings tested offline
   record.py                  record your own sign clips
-  realtime/                  recognizer (segmentation), corrections, overlay (Bangla text), speech
+  realtime/                  recognizer (segmentation), corrections, learning mode, overlay (Bangla text), speech
   app.py                     webcam app
 tests/                       pytest suite (no camera or dataset needed)
-notebooks/train_colab.ipynb  training on Google Colab, data on Google Drive
-docs/DATASETS.md             dataset and model survey
+notebooks/
+  train_kaggle.ipynb         ASL on ISLR (main route)
+  train_kaggle_all.ipynb     ASL on ISLR + PopSign (best model)
+  train_kaggle_bdslw60.ipynb, train_kaggle_bdslw401.ipynb   Bangla
+  train_colab.ipynb          ASL on Google Colab, data on Google Drive
+docs/
+  REPORT.md                  project report
+  RESULTS.md                 every measurement, with date and conditions
+  DATASETS.md                dataset and model survey
+  DEMO.md                    demo video script
+  make_figures.py            draws the report's figures (needs matplotlib and the local reports/)
 ```
 
 ## Roadmap
@@ -171,6 +229,6 @@ docs/DATASETS.md             dataset and model survey
 Day-by-day plan (20–26 Dec 2026): [docs/ROADMAP.md](docs/ROADMAP.md)
 
 1. ✅ Pipeline, models, training, real-time app
-2. ASL: train on Google ISLR (250 signs), compare LSTM and CNN-Transformer
-3. Bangla: BdSLW60 → BdSLW401, transfer from the ASL model
+2. ✅ ASL: LSTM and CNN-Transformer compared on 250 signs (75% target missed; live webcam test still to do)
+3. Bangla: BdSLW60 → BdSLW401, transfer from the ASL model (code and notebooks ready, not trained yet)
 4. Continuous sentences (CTC) and Bangla sentence output

@@ -59,6 +59,18 @@ class Predictor:
         m = torch.from_numpy(mask)[None].to(self.device)
         return torch.softmax(self.model(x, m), dim=-1)[0].cpu().numpy()
 
+    @torch.inference_mode()
+    def compare(self, frames: np.ndarray, word: str, top_k: int = 5) -> tuple[int, float, list[tuple[str, float]]]:
+        """How well a clip fits ``word``: its rank among the guesses (0 = first), the cosine similarity of the
+        clip's fingerprint to the direction the classifier learned for the word, and the best guesses."""
+        x, mask = preprocess(frames, self.cfg)
+        e = self.model.embed(torch.from_numpy(x)[None].to(self.device), torch.from_numpy(mask)[None].to(self.device))
+        p = torch.softmax(self.model.head(e), dim=-1)[0].cpu().numpy()
+        i = self.labels[word]
+        similarity = float(torch.nn.functional.cosine_similarity(e[0], self.model.head[-1].weight[i], dim=0))
+        idx = np.argsort(p)[::-1][:top_k]
+        return int((p > p[i]).sum()), similarity, [(self.classes[k], float(p[k])) for k in idx]
+
     def predict(self, frames: np.ndarray, top_k: int = 3) -> list[tuple[str, float]]:
         p = self.predict_proba(frames)
         idx = np.argsort(p)[::-1][:top_k]

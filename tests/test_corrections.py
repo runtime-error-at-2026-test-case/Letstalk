@@ -120,3 +120,10 @@ def test_language_and_user_options(tmp_path, monkeypatch):
     for bad in (["--user", "me"], ["--lang", "en", "--user", "../x"], ["--lang", "en", "--model", "m.pt"]):
         with pytest.raises(SystemExit):
             parse_args(bad)
+
+
+def test_bangla_uses_the_model_with_more_words(tmp_path):
+    (tmp_path / "bdslw60_cnn_transformer.pt").touch()
+    assert default_checkpoint("bn", tmp_path).endswith("bdslw60_cnn_transformer.pt")
+    (tmp_path / "bdslw401_cnn_transformer.pt").touch()
+    assert default_checkpoint("bn", tmp_path).endswith("bdslw401_cnn_transformer.pt")

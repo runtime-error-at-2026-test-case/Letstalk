@@ -254,6 +254,17 @@ the inputs once); the time saved is not measured on Kaggle yet.
 - The merge check passed on the real file: body proportions agree, and the estimated chin is off by 4.4% of the nose–chin distance.
 - The correction rule was tuned on the older model and has to be checked again with this one.
 
+**On the laptop (31 Dec):** the downloaded model scores the same 66.5% / 81.7% on the 3 ISLR people. The same 1,500 clips streamed
+through the live segmenter at 15 fps (same limits as "Live segmentation, simulated"):
+
+| Live settings | Exact, first model | Exact, this model | Wrong words per sign, this model |
+|---|---|---|---|
+| Defaults | 31.3% | **38.1%** | 0.15 |
+| rest 0.5, still 0.5, min 0.2 | 41.8% | **50.6%** | 0.20 |
+
+Learning mode: a correct sign scores right 72% / close 10% of the time, a random other sign 0.23% / 1.6%. 213 of 250 words can be
+practised (was 182).
+
 ## Day 4 · Learning from corrections, simulated (23 Dec)
 No webcam or real user yet. The 3 held-out ISLR signers play the user: if the CNN-Transformer gets at least 3 of a person's
 first 6 clips of a sign wrong, those 3 are corrected. Scores use only that person's **later** clips.

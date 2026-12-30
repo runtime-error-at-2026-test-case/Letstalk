@@ -37,6 +37,7 @@ from torch.utils.data import DataLoader
 from letstalk.data import LandmarkDataset, load_index, signer_split
 from letstalk.features import FeatureConfig
 from letstalk.models import build_model
+from letstalk.realtime.learning import is_close, is_right
 
 
 def load_model(path: str | Path, device: str):
@@ -139,6 +140,19 @@ def similarity_stats(embs: np.ndarray, y: np.ndarray, max_clips: int = 2000, see
     }
 
 
+def practice_stats(top5: np.ndarray, y: np.ndarray, embs: np.ndarray, weights: np.ndarray) -> dict:
+    """How learning mode would score these clips, as attempts at their own sign and at every other sign."""
+    sims = embs @ (weights / np.linalg.norm(weights, axis=1, keepdims=True)).T
+    rank = np.full(sims.shape, 5)  # 5 = not among the first five
+    np.put_along_axis(rank, top5, np.arange(top5.shape[1])[None], axis=1)
+    own = np.zeros(sims.shape, bool)
+    own[np.arange(len(y)), y] = True
+    right, close = is_right(rank, sims), is_close(rank, sims)
+    return {f"{name}_{result}": float(v[which].mean()) if which.any() else None
+            for name, which in (("correct_sign", own), ("other_sign", ~own))
+            for result, v in (("right", right), ("close", close))}
+
+
 @torch.inference_mode()
 def cpu_latency(model, dataset, n: int = 50, threads: int = 4) -> dict:
     """Milliseconds per sign on the CPU, batch of 1 (as in the live app): features + model."""
@@ -209,6 +223,7 @@ def evaluate(model_path: str | Path, data: str | Path, out: str | Path | None = 
         "file_mb": round(model_path.stat().st_size / 1e6, 2),
         "cpu_latency": cpu_latency(model, ds, latency_clips),
         "fingerprint_similarity": similarity_stats(embs, y),
+        "learning_mode": practice_stats(top5, y, embs, model.head[-1].weight.detach().cpu().numpy()),
         "eval_seconds": round(time.time() - t, 1),
         "note": ("signers not used for training or for choosing the best epoch" if (split or "val") != "val"
                  else "best epoch was chosen on these signers, so accuracy is slightly optimistic"),
@@ -239,6 +254,11 @@ def format_report(r: dict, per_sign: pd.DataFrame | None = None, confusions: pd.
             f"(lets 1% of different-sign pairs through, keeps {sim['same_sign_pairs_above_threshold']:.0%} "
             f"of same-sign pairs; a threshold of 0.9 keeps {sim['same_sign_pairs_above_0.9']:.0%} and lets "
             f"{sim['different_sign_pairs_above_0.9']:.1%} of different-sign pairs through)")
+    learn = r.get("learning_mode")
+    if learn and learn["other_sign_right"] is not None:
+        lines.append(f"learning mode: a correct sign scores right {learn['correct_sign_right']:.0%}, close "
+                     f"{learn['correct_sign_close']:.0%}; another sign right {learn['other_sign_right']:.2%}, close "
+                     f"{learn['other_sign_close']:.2%}")
     if per_sign is not None:
         worst = per_sign[per_sign["clips"] > 0].head(10)
         lines.append("hardest signs: " + ", ".join(f"{s} {a:.0%}" for s, a in zip(worst["sign"], worst["top1"])))
